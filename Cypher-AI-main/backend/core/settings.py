@@ -2,10 +2,8 @@
 from functools import lru_cache
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from starlette.config import Config
-from starlette.datastructures import CommaSeparatedStrings
 
 
 class CypherAISettings(BaseSettings):
@@ -29,18 +27,16 @@ class CypherAISettings(BaseSettings):
     port: int = Field(default=8000, env="PORT")
 
     # CORS
-    cors_origins: CommaSeparatedStrings = Field(
-        default=CommaSeparatedStrings("*"), env="CORS_ORIGINS"
-    )
+    cors_origins: str = Field(default="*", env="CORS_ORIGINS")
 
     # Database (optional, for future use)
-    database_url: Optional[str] = Field(default=None, env="DATABASE_URL")
+    database_url: str = Field(default="", env="DATABASE_URL")
 
     # Logging
     log_level: str = Field(default="INFO", env="LOG_LEVEL")
 
     # Security
-    secret_key: Optional[str] = Field(default=None, env="SECRET_KEY")
+    secret_key: str = Field(default="", env="SECRET_KEY")
     access_token_expire_minutes: int = Field(
         default=30, env="ACCESS_TOKEN_EXPIRE_MINUTES"
     )
