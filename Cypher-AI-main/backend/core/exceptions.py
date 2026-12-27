@@ -1,10 +1,12 @@
 """Standardized exceptions and global error handlers for Cypher-AI backend."""
 from typing import Any
 
+from typing import Any
+
 from fastapi import Request
+from fastapi.exceptions import HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
-from starlette.exceptions import HTTPException as StarletteHTTPException
 
 
 class ApiException(Exception):
@@ -52,10 +54,8 @@ class ForbiddenException(ApiException):
         super().__init__(status_code=403, detail=detail, error_code="FORBIDDEN")
 
 
-def http_exception_handler(
-    request: Request, exc: StarletteHTTPException
-) -> JSONResponse:
-    """Handle Starlette HTTPException with a consistent error shape."""
+def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
+    """Handle FastAPI HTTPException with a consistent error shape."""
     return JSONResponse(
         status_code=exc.status_code,
         content={
@@ -65,7 +65,7 @@ def http_exception_handler(
                 "status": exc.status_code,
             }
         },
-        headers=exc.headers,
+        headers=getattr(exc, "headers", None),
     )
 
 
