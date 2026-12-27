@@ -1,0 +1,29 @@
+"""Application lifespan hook for startup and shutdown logic."""
+from contextlib import asynccontextmanager
+from typing import AsyncGenerator
+
+from fastapi import FastAPI
+
+from backend.core.logging import get_logger, setup_logging
+
+
+def create_lifespan(app: FastAPI) -> "asynccontextmanager[Any, Any]":
+    """Return an async context manager that runs startup/shutdown for the app."""
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+        # --- Startup ---
+        setup_logging()
+        logger = get_logger("backend")
+        logger.info("Cypher-AI backend starting up")
+        logger.info(
+            "Configuration: app=%s version=%s log_level=%s",
+            app.title,
+            app.version,
+            app.debug,
+        )
+        yield
+        # --- Shutdown ---
+        logger.info("Cypher-AI backend shutting down")
+
+    return lifespan

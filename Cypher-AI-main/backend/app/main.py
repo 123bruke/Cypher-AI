@@ -1,9 +1,24 @@
 """FastAPI application factory for Cypher-AI backend."""
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+from typing import Any
 
-from backend.api.v1.routes import v1_router
+from fastapi import FastAPI, status
+from fastapi.exceptions import HTTPException, RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from pydantic import ValidationError
+
+from backend.api.v1 import router as v1_router
 from backend.core.config import API_V1_STR
+from backend.core.dependencies import get_app_settings
+from backend.core.exceptions import (
+    ApiException,
+    api_exception_handler,
+    generic_exception_handler,
+    http_exception_handler,
+    validation_exception_handler,
+)
+from backend.core.lifecycle import create_lifespan
+from backend.core.schemas import HealthResponse
 from backend.core.settings import get_settings
 
 
@@ -19,22 +34,62 @@ def create_application() -> FastAPI:
         docs_url="/docs",
         redoc_url="/redoc",
     )
+    application.router.lifespan_context = create_lifespan(application)
 
-    # CORS Middleware
-    application.add_middleware(
-        CORSMiddleware,
-        allow_origins=list(settings.cors_origins),
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+
+    # --- Exception handlers ---
+    application.add_exception_handler(Exception, generic_exception_handler)
+    application.add_exception_handler(
+        HTTPException, http_exception_handler
+    )
+    application.add_exception_handler(
+        RequestValidationError, validation_exception_handler
+    )
+    application.add_exception_handler(
+        ApiException, api_exception_handler
     )
 
-    # Include v1 router
+    # --- CORS middleware (environment-driven) ---
+    cors_origins_raw = settings.cors_origins
+    origins = [
+        origin.strip()
+        for origin in cors_origins_raw.split(",")
+        if origin.strip()
+    ]
+
+    # '*' with allow_credentials=True is not allowed; use explicit list.
+    allow_all = "*" in origins and len(origins) == 1
+    if allow_all:
+        application.add_middleware(
+            CORSMiddleware,
+            allow_origins=["*"],
+            allow_credentials=False,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
+    else:
+        application.add_middleware(
+            CORSMiddleware,
+            allow_origins=origins or ["*"],  # fallback if empty
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
+
+    # --- API v1 router ---
     application.include_router(v1_router, prefix=API_V1_STR)
 
-    @application.get("/health", tags=["health"])
-    async def health_check():
-        return {"status": "ok", "app": settings.app_name}
+    # --- Health endpoint (root-level, delegates to v1/health via router) ---
+    @application.get(
+        "/health",
+        response_model=HealthResponse,
+        tags=["health"],
+        summary="Health check",
+    )
+    async def health_check() -> HealthResponse:
+        return HealthResponse(
+            status="ok", app=settings.app_name, version=settings.app_version
+        )
 
     return application
 
