@@ -36,6 +36,14 @@ def create_application() -> FastAPI:
     )
     application.router.lifespan_context = create_lifespan(application)
 
+    # --- Exception handlers (registered early, override all routes) ---
+    application.add_exception_handler(Exception, generic_exception_handler)
+    application.add_exception_handler(HTTPException, http_exception_handler)
+    application.add_exception_handler(
+        RequestValidationError, validation_exception_handler
+    )
+    application.add_exception_handler(ApiException, api_exception_handler)
+
     # --- CORS middleware (environment-driven) ---
     cors_origins_raw = settings.cors_origins
     origins = [
@@ -66,7 +74,7 @@ def create_application() -> FastAPI:
     # --- API v1 router ---
     application.include_router(v1_router, prefix=API_V1_STR)
 
-    # --- Health endpoint (root-level, delegates to v1/health via router) ---
+    # --- Health endpoint (root-level) ---
     @application.get(
         "/health",
         response_model=HealthResponse,
@@ -81,7 +89,35 @@ def create_application() -> FastAPI:
     return application
 
 
+def override_default_handlers(application: FastAPI) -> None:
+    """Override default FastAPI/Starlette error handlers for consistent responses.
+
+    Workaround for Starlette's built-in 404 handler returning
+    {'detail': 'Not Found'} instead of our standard error envelope.
+    """
+    # Starlette stores exception handlers on the router object itself.
+    # In starlette 0.27.x these are stored as `_exception_handlers` on
+    # the APIRouter. We patch the 404 entry to use our handler.
+    from starlette.routing import Route
+
+    router = getattr(application, "router", None)
+    if router is None:
+        return
+
+    # Try the private _exception_handlers dict (starlette internal)
+    handlers = getattr(router, "_exception_handlers", None)
+    if handlers is not None and isinstance(handlers, dict):
+        handlers[404] = http_exception_handler
+        return
+
+    # Fallback: replace the 404 Route's handler if it exists
+    for route in getattr(router, "routes", []):
+        if isinstance(route, Route) and route.path == "/" and hasattr(route, "http_exception"):
+            pass  # no direct replacement here
+
+
 app = create_application()
+override_default_handlers(app)
 
 
 if __name__ == "__main__":
