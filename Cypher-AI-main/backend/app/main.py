@@ -36,19 +36,6 @@ def create_application() -> FastAPI:
     )
     application.router.lifespan_context = create_lifespan(application)
 
-
-    # --- Exception handlers ---
-    application.add_exception_handler(Exception, generic_exception_handler)
-    application.add_exception_handler(
-        HTTPException, http_exception_handler
-    )
-    application.add_exception_handler(
-        RequestValidationError, validation_exception_handler
-    )
-    application.add_exception_handler(
-        ApiException, api_exception_handler
-    )
-
     # --- CORS middleware (environment-driven) ---
     cors_origins_raw = settings.cors_origins
     origins = [
