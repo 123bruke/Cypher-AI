@@ -1,0 +1,512 @@
+# Cypher-AI
+
+Cypher-AI is a FastAPI backend for biomedical data work. This document describes the current backend: application setup, configuration, API endpoints, PostgreSQL access, and tests.
+
+The backend uses Python 3.11, FastAPI, Pydantic Settings, and SQLAlchemy 2.0 with the asyncpg driver.
+
+---
+
+## Table of Contents
+
+1. [Project Structure](#1-project-structure)
+2. [Requirements](#2-requirements)
+3. [Setup](#3-setup)
+4. [Configuration](#4-configuration)
+5. [Running the Application](#5-running-the-application)
+6. [API Endpoints](#6-api-endpoints)
+7. [Folder Reference](#7-folder-reference)
+8. [Database Usage](#8-database-usage)
+9. [Testing](#9-testing)
+10. [Known Limitations](#10-known-limitations)
+
+---
+
+## 1. Project Structure
+
+```text
+Cypher-AI-main/
+├── backend/
+│   ├── __init__.py
+│   ├── cypher.py                  # Copy of the original script
+│   ├── api/
+│   │   ├── __init__.py            # Exports the v1 router
+│   │   └── v1/
+│   │       ├── __init__.py        # v1 router and base endpoints
+│   │       ├── health.py          # Database readiness endpoint
+│   │       └── routes.py          # Re-exports the v1 router
+│   ├── app/
+│   │   ├── __init__.py
+│   │   └── main.py                # FastAPI app factory and entry point
+│   ├── core/
+│   │   ├── __init__.py
+│   │   ├── config.py              # Static constants (API prefix, defaults)
+│   │   ├── dependencies.py        # Shared FastAPI dependencies
+│   │   ├── exceptions.py          # Error classes and handlers
+│   │   ├── lifecycle.py           # Startup and shutdown hooks
+│   │   ├── logging.py             # Central logging setup
+│   │   ├── schemas.py             # Shared response models
+│   │   ├── settings.py            # Pydantic Settings
+│   │   └── database/
+│   │       ├── __init__.py        # Public database API
+│   │       ├── base.py            # SQLAlchemy declarative Base
+│   │       ├── engine.py          # Shared async engine
+│   │       └── session.py         # Session factory and get_db dependency
+│   └── services/
+│       └── __init__.py            # Placeholder for future service modules
+├── tests/
+│   ├── conftest.py                # Shared fixtures and helpers
+│   ├── test_app_init.py
+│   ├── test_config.py
+│   ├── test_database_config.py
+│   ├── test_database_engine.py
+│   ├── test_database_integration.py
+│   ├── test_database_session.py
+│   ├── test_docs_openapi.py
+│   ├── test_exceptions.py
+│   ├── test_health.py
+│   ├── test_health_ready.py
+│   ├── test_routing.py
+│   └── test_startup.py
+├── cypher.py                      # Original script (unchanged)
+├── .env.example                   # Environment template
+├── pytest.ini                     # Pytest configuration
+└── requirements.txt               # Python dependencies
+```
+
+---
+
+## 2. Requirements
+
+- Python 3.11 or newer
+- PostgreSQL 14 or newer (for the database features)
+- The packages in `requirements.txt`:
+
+  | Package             | Version  | Purpose                              |
+  |---------------------|----------|--------------------------------------|
+  | `fastapi`           | 0.104.1  | Web framework                        |
+  | `uvicorn[standard]` | 0.24.0   | ASGI server                          |
+  | `pydantic`          | 2.5.2    | Data models                          |
+  | `pydantic-settings` | 2.1.0    | Settings from environment variables  |
+  | `starlette`         | 0.27.0   | ASGI toolkit                         |
+  | `python-dotenv`     | 1.0.0    | `.env` file loading                  |
+  | `sqlalchemy[asyncio]` | 2.0.49 | Async ORM and SQL toolkit            |
+  | `asyncpg`           | 0.32.0   | Async PostgreSQL driver              |
+  | `greenlet`          | 3.5.0    | Required by SQLAlchemy async mode    |
+  | `pytest`            | 9.1.1    | Test runner                          |
+  | `pytest-asyncio`    | 1.4.1    | Async test support                   |
+  | `httpx`             | 0.24.1   | HTTP client used by the test client  |
+
+---
+
+## 3. Setup
+
+### 3.1 Create a virtual environment
+
+```bash
+python -m venv .venv
+```
+
+Activate it:
+
+```bash
+# Windows (Git Bash)
+source .venv/Scripts/activate
+
+# Windows (PowerShell)
+.venv\Scripts\Activate.ps1
+
+# Linux / macOS
+source .venv/bin/activate
+```
+
+### 3.2 Install dependencies
+
+```bash
+pip install -r requirements.txt
+```
+
+### 3.3 Create the environment file
+
+```bash
+cp .env.example .env
+```
+
+Open `.env` and set the database values. See [Configuration](#4-configuration).
+
+---
+
+## 4. Configuration
+
+All settings load from environment variables or from the `.env` file. The settings class is `CypherAISettings` in `backend/core/settings.py`.
+
+### 4.1 Application settings
+
+| Variable                      | Default        | Description                                  |
+|-------------------------------|----------------|----------------------------------------------|
+| `APP_NAME`                    | `Cypher-AI`    | Application title                            |
+| `APP_VERSION`                 | `1.0.0`        | Application version                          |
+| `DEBUG`                       | `false`        | Debug mode. Also enables reload for uvicorn  |
+| `API_PREFIX`                  | `/api/v1`      | API prefix                                   |
+| `HOST`                        | `0.0.0.0`      | Host for `python -m backend.app.main`        |
+| `PORT`                        | `8000`         | Port for `python -m backend.app.main`        |
+| `CORS_ORIGINS`                | `*`            | Comma-separated list of allowed origins      |
+| `LOG_LEVEL`                   | `INFO`         | Log level                                    |
+| `SECRET_KEY`                  | empty          | Secret key (not used yet)                    |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `30`           | Token lifetime (not used yet)                |
+
+CORS note:
+
+- `CORS_ORIGINS=*` allows all origins and turns off credentials.
+- A comma-separated list allows only those origins and turns on credentials.
+
+### 4.2 PostgreSQL settings
+
+You can set the database in one of two ways.
+
+**Option 1: full connection string**
+
+```env
+DATABASE_URL=postgresql+asyncpg://user:password@127.0.0.1:5432/cypher_ai
+```
+
+Plain `postgresql://` and `postgres://` URLs also work. The app changes them to `postgresql+asyncpg://`.
+
+**Option 2: separate values**
+
+```env
+DATABASE_URL=
+DB_HOST=127.0.0.1
+DB_PORT=5432
+DB_USER=postgres
+DB_PASSWORD=your-password
+DB_NAME=cypher_ai
+```
+
+| Variable         | Default     | Description                                   |
+|------------------|-------------|-----------------------------------------------|
+| `DATABASE_URL`   | empty       | Full connection string. Overrides `DB_*`      |
+| `DB_HOST`        | `127.0.0.1` | Database host                                 |
+| `DB_PORT`        | `5432`      | Database port                                 |
+| `DB_USER`        | `postgres`  | Database user                                 |
+| `DB_PASSWORD`    | empty       | Database password                             |
+| `DB_NAME`        | `cypher_ai` | Database name                                 |
+| `DB_POOL_SIZE`   | `5`         | Number of pooled connections                  |
+| `DB_MAX_OVERFLOW`| `10`        | Extra connections above the pool size         |
+| `DB_POOL_TIMEOUT`| `30`        | Seconds to wait for a free connection         |
+| `DB_POOL_RECYCLE`| `1800`      | Seconds before a pooled connection is renewed |
+| `DB_ECHO`        | `false`     | Log all SQL statements                        |
+| `TEST_DATABASE_URL` | empty    | Isolated database for integration tests       |
+
+The code never hardcodes database passwords. It builds the connection URL from these values at runtime.
+
+---
+
+## 5. Running the Application
+
+From the project root (`Cypher-AI-main/`):
+
+**Option 1: run the module**
+
+```bash
+python -m backend.app.main
+```
+
+The module reads `HOST`, `PORT`, and `DEBUG` from settings.
+
+**Option 2: run uvicorn directly**
+
+```bash
+python -m uvicorn backend.app.main:app --reload
+```
+
+Always run from the project root (`Cypher-AI-main/`). The modules import each other with the `backend.` prefix, so `python -m uvicorn app.main:app` from inside `backend/` fails with `ModuleNotFoundError: No module named 'backend'`.
+
+Then open:
+
+- API docs (Swagger UI): <http://127.0.0.1:8000/docs>
+- OpenAPI schema: <http://127.0.0.1:8000/openapi.json>
+- ReDoc: <http://127.0.0.1:8000/redoc>
+
+The app starts even if PostgreSQL is not reachable. The engine connects lazily, and `/api/v1/health/ready` reports the database state.
+
+---
+
+## 6. API Endpoints
+
+### 6.1 Health endpoints
+
+| Method | Path                  | Description                              | Response                               |
+|--------|-----------------------|------------------------------------------|----------------------------------------|
+| `GET`  | `/health`             | Root health check                        | `{"status":"ok","app":...,"version":...}` |
+| `GET`  | `/api/v1/health`      | Versioned health check                   | Same shape as `/health`                |
+| `GET`  | `/api/v1/health/ready`| PostgreSQL readiness check               | See below                              |
+
+**Readiness: database available (HTTP 200)**
+
+```json
+{
+  "status": "ready",
+  "database": "connected"
+}
+```
+
+**Readiness: database unavailable (HTTP 503)**
+
+```json
+{
+  "error": {
+    "code": "DATABASE_UNAVAILABLE",
+    "message": "Database unavailable",
+    "status": 503
+  }
+}
+```
+
+The 503 response does not show connection strings, passwords, or internal exception text.
+
+### 6.2 Base v1 endpoints
+
+| Method | Path          | Description              | Response                                                   |
+|--------|---------------|--------------------------|------------------------------------------------------------|
+| `GET`  | `/api/v1/`    | API root                 | `{"success":true,"data":{"message":"Cypher-AI API v1"}}`   |
+| `GET`  | `/api/v1/info`| API information          | `{"success":true,"data":{"version":"v1","status":"operational"}}` |
+
+### 6.3 Response and error format
+
+Successful endpoints that use `BaseResponse` return:
+
+```json
+{
+  "success": true,
+  "data": {}
+}
+```
+
+All errors use one shape:
+
+```json
+{
+  "error": {
+    "code": "ERROR_CODE",
+    "message": "Short message",
+    "status": 400
+  }
+}
+```
+
+This includes unknown routes (404), validation errors (422), and unhandled exceptions (500). Unhandled exceptions log the details and return a generic message.
+
+---
+
+## 7. Folder Reference
+
+### `backend/app/`
+
+| File        | Responsibility |
+|-------------|----------------|
+| `main.py`   | Builds the FastAPI app. Sets exception handlers, CORS, lifespan, routers, and the root `/health` endpoint. Exports `create_application()` and the shared `app` instance. |
+
+Use `create_application()` in tests that need a clean app instance. Use `app` for normal runs.
+
+### `backend/core/`
+
+| File               | Responsibility |
+|--------------------|----------------|
+| `config.py`        | Static constants: `API_VERSION`, `API_V1_STR`, default app name, version, host, and port. |
+| `settings.py`      | `CypherAISettings` model and the cached `get_settings()` accessor. Includes PostgreSQL settings and the `async_database_url` property. |
+| `logging.py`       | `setup_logging()` and `get_logger(name)`. One log format for the whole app. |
+| `exceptions.py`    | `ApiException` and its subclasses (`NotFoundException`, `BadRequestException`, `UnauthorizedException`, `ForbiddenException`), plus four handlers that build the standard error envelope. |
+| `schemas.py`       | Shared Pydantic models: `BaseResponse`, `ErrorDetail`, `ErrorResponse`, `HealthResponse`, `ReadinessResponse`. |
+| `dependencies.py`  | Shared FastAPI dependencies. `get_app_settings` returns the settings singleton. |
+| `lifecycle.py`     | `create_lifespan(app)`. Startup sets up logging and logs the configuration. Shutdown logs and disposes the database engine. |
+
+### `backend/core/database/`
+
+| File          | Responsibility |
+|---------------|----------------|
+| `__init__.py` | Public imports: `Base`, `get_engine`, `dispose_engine`, `get_session_factory`, `get_db`, `create_engine_from_settings`. |
+| `base.py`     | `Base`, the shared SQLAlchemy declarative base for all models. |
+| `engine.py`    | Creates one async engine from settings and holds it for the whole process. Disposes it on shutdown. |
+| `session.py`   | Builds the async session factory and defines the `get_db` FastAPI dependency. |
+
+Database rules:
+
+- The app creates the engine once. It does not create an engine per request.
+- Each request gets its own session.
+- `get_db` rolls back the session if the request raises.
+- `get_db` always closes the session.
+- The engine disposes on application shutdown.
+
+### `backend/api/`
+
+| File           | Responsibility |
+|----------------|----------------|
+| `__init__.py`  | Exports `v1_router`. |
+| `v1/__init__.py` | Builds the v1 router. Adds the base endpoints (`/`, `/info`, `/health`) and includes the health router. |
+| `v1/health.py` | Defines `GET /health/ready`. Uses the `get_db` dependency to run `SELECT 1`. |
+| `v1/routes.py` | Re-exports `v1_router` for compatibility. |
+
+API rules:
+
+- Endpoints stay thin. Database access comes through dependencies.
+- Endpoints do not open database sessions directly.
+- Error responses use the shared error envelope.
+
+### `backend/services/`
+
+This folder is a placeholder for future business logic. Day 2 does not add service modules.
+
+### `backend/cypher.py` and `cypher.py` (root)
+
+The original script is kept unchanged. See [Known Limitations](#10-known-limitations).
+
+### `tests/`
+
+See [Testing](#9-testing).
+
+---
+
+## 8. Database Usage
+
+### 8.1 Add a model
+
+```python
+from sqlalchemy import String
+from sqlalchemy.orm import Mapped, mapped_column
+
+from backend.core.database import Base
+
+
+class Project(Base):
+    __tablename__ = "projects"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+```
+
+### 8.2 Use a session in an endpoint
+
+```python
+from fastapi import APIRouter, Depends
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.core.database import get_db
+from backend.core.schemas import BaseResponse
+
+router = APIRouter()
+
+
+@router.get("/projects/count")
+async def count_projects(db: AsyncSession = Depends(get_db)) -> BaseResponse:
+    result = await db.execute(text("SELECT count(*) FROM projects"))
+    return BaseResponse(data={"count": result.scalar_one()})
+```
+
+### 8.3 Use a session outside FastAPI
+
+```python
+from backend.core.database import get_session_factory
+
+
+async def read_projects():
+    factory = get_session_factory()
+    async with factory() as session:
+        result = await session.execute(text("SELECT 1"))
+        return result.scalar_one()
+```
+
+### 8.4 Engine lifetime
+
+- `get_engine()` returns the shared engine. It creates the engine on first use.
+- `dispose_engine()` closes the pool and clears the shared engine.
+- The lifespan calls `dispose_engine()` on shutdown.
+- `get_session_factory()` rebuilds its factory if the engine was replaced.
+
+---
+
+## 9. Testing
+
+Run all tests from the project root:
+
+```bash
+python -m pytest
+```
+
+Show the short summary:
+
+```bash
+python -m pytest -o addopts=""
+```
+
+### 9.1 Test database
+
+Integration tests need an isolated PostgreSQL database. Set it with `TEST_DATABASE_URL`:
+
+```env
+TEST_DATABASE_URL=postgresql+asyncpg://postgres@127.0.0.1:55432/cypher_ai_test
+```
+
+If `TEST_DATABASE_URL` is not set, the tests use this default:
+
+```text
+postgresql+asyncpg://postgres@127.0.0.1:55432/cypher_ai_test
+```
+
+The tests create and drop their own temporary tables (`_cypher_test_*`). They do not touch production data.
+
+### 9.2 Start an isolated test database (local)
+
+Create a temporary PostgreSQL cluster:
+
+```bash
+PGBIN="/c/Program Files/PostgreSQL/16/bin"
+
+"$PGBIN/initdb.exe" -D "C:/cypher_pgtest_data" -U postgres -A trust -E UTF8
+"$PGBIN/pg_ctl.exe" -D "C:/cypher_pgtest_data" \
+  -o "-p 55432 -c listen_addresses=127.0.0.1" \
+  -l "C:/cypher_pgtest_data/server.log" start
+"$PGBIN/createdb.exe" -h 127.0.0.1 -p 55432 -U postgres cypher_ai_test
+```
+
+Stop it:
+
+```bash
+"$PGBIN/pg_ctl.exe" -D "C:/cypher_pgtest_data" -m fast stop
+```
+
+### 9.3 Skip behavior
+
+If the test database is unreachable, the 8 integration tests are skipped with a clear message:
+
+```text
+PostgreSQL integration tests blocked: cannot connect to test database ... (ConnectionRefusedError).
+Set TEST_DATABASE_URL to an isolated test database.
+```
+
+A skipped test is not proof of real database connectivity.
+
+### 9.4 Test groups
+
+| File                          | Type        | What it checks |
+|-------------------------------|-------------|----------------|
+| `test_database_config.py`     | Unit        | Settings loading, URL building, password encoding, `.env.example` keys. |
+| `test_database_engine.py`     | Unit        | Engine creation, asyncpg dialect, singleton engine, session factory, `Base` models. |
+| `test_database_session.py`    | Unit        | `get_db` yields a session, closes it, rolls back on error, survives rollback errors, creates a session per request. |
+| `test_database_integration.py`| Integration | Real `SELECT 1`, session close, commit and rollback, `get_db` rollback, pool cleanup. |
+| `test_health_ready.py`        | Unit + Integration | Readiness 200 and safe 503, unreachable database, Day 1 endpoints, lifespan engine dispose. |
+| `test_app_init.py`, `test_config.py`, `test_exceptions.py`, `test_health.py`, `test_routing.py`, `test_startup.py`, `test_docs_openapi.py` | Unit | Day 1 application behavior. |
+
+Current result: **59 passed** when the test database is available. With the database down: **51 passed, 8 skipped**.
+
+`pytest.ini` sets `testpaths = tests`, `addopts = -q`, and `asyncio_mode = auto`.
+
+---
+
+## 10. Known Limitations
+
+- **`cypher.py` does not run.** The script imports `xgboost`, which is not installed, and has syntax errors (`from xgboost import xg`, `sypmy`). The repository keeps the file unchanged. This does not affect the FastAPI backend.
+- **No production tables yet.** The database layer has the engine, session factory, and `Base` only. Models come in later tasks.
+- **Unused security settings.** `SECRET_KEY` and `ACCESS_TOKEN_EXPIRE_MINUTES` are loaded but not used yet.
+- **Pydantic warnings.** The `Field(env=...)` style causes deprecation warnings in Pydantic 2. The settings still work.
+- **Out of scope for Day 2.** Gene or protein schemas, Neo4j, BioCypher, ChromaDB, vector retrieval, GraphRAG, agents, and analysis algorithms are not part of this code.
