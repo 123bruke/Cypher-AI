@@ -5,6 +5,7 @@ from typing import AsyncGenerator
 from fastapi import FastAPI
 
 from backend.core.logging import get_logger, setup_logging
+from backend.core.settings import get_settings
 
 
 def create_lifespan(app: FastAPI) -> "asynccontextmanager[Any, Any]":
@@ -16,11 +17,12 @@ def create_lifespan(app: FastAPI) -> "asynccontextmanager[Any, Any]":
         setup_logging()
         logger = get_logger("backend")
         logger.info("Cypher-AI backend starting up")
+        settings = get_settings()
         logger.info(
             "Configuration: app=%s version=%s log_level=%s",
             app.title,
             app.version,
-            app.debug,
+            settings.log_level,
         )
         yield
         # --- Shutdown ---
