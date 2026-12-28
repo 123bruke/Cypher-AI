@@ -4,6 +4,7 @@ from typing import AsyncGenerator
 
 from fastapi import FastAPI
 
+from backend.core.database import dispose_engine
 from backend.core.logging import get_logger, setup_logging
 from backend.core.settings import get_settings
 
@@ -27,5 +28,12 @@ def create_lifespan(app: FastAPI) -> "asynccontextmanager[Any, Any]":
         yield
         # --- Shutdown ---
         logger.info("Cypher-AI backend shutting down")
+        try:
+            await dispose_engine()
+            logger.info("Database engine disposed")
+        except Exception as exc:
+            logger.warning(
+                "Database engine cleanup failed: %s", type(exc).__name__
+            )
 
     return lifespan

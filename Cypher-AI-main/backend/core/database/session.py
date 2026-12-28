@@ -1,4 +1,5 @@
 """Asynchronous session factory and FastAPI session dependency."""
+import logging
 from collections.abc import AsyncGenerator
 
 from sqlalchemy.ext.asyncio import (
@@ -8,6 +9,8 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from backend.core.database.engine import get_engine
+
+logger = logging.getLogger("backend")
 
 _session_factory: async_sessionmaker[AsyncSession] | None = None
 _factory_engine: AsyncEngine | None = None
@@ -49,7 +52,10 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
     try:
         yield session
     except Exception:
-        await session.rollback()
+        try:
+            await session.rollback()
+        except Exception as exc:  # rollback can fail if the connection is down
+            logger.warning("Database rollback failed: %s", type(exc).__name__)
         raise
     finally:
         await session.close()
