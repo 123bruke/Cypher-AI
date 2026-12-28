@@ -25,7 +25,8 @@ class FakeSession:
 
 
 def _factory_for(fake: FakeSession):
-    return lambda: fake
+    """Return a replacement get_session_factory that yields the fake session."""
+    return lambda: (lambda: fake)
 
 
 def test_get_db_yields_session_and_closes_it(monkeypatch) -> None:

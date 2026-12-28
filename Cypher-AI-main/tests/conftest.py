@@ -96,9 +96,5 @@ def test_db_env(pg_available, monkeypatch) -> Iterator[str]:
     """Configure the app to use the isolated test database, then clean up."""
     apply_db_env(monkeypatch, pg_available)
     yield pg_available
-    # Dispose any engine created during the test.
-    try:
-        asyncio.run(engine_module.dispose_engine())
-    except Exception:
-        pass
+    # Tests dispose their own engine on the event loop that used it.
     reset_settings()
