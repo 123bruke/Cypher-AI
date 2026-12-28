@@ -199,6 +199,14 @@ DB_NAME=cypher_ai
 
 The code never hardcodes database passwords. It builds the connection URL from these values at runtime.
 
+Settings validation runs at startup and stops the app with a clear error when a value is not valid:
+
+- `DATABASE_URL` must start with `postgresql+asyncpg://`, `postgresql://`, or `postgres://`.
+- `DB_HOST`, `DB_USER`, and `DB_NAME` cannot be empty. Spaces around values are removed.
+- `DB_PORT` must be 1 to 65535.
+- `DB_POOL_SIZE` must be 1 or more. `DB_MAX_OVERFLOW` must be 0 or more.
+- `DB_POOL_TIMEOUT` must be 1 or more. `DB_POOL_RECYCLE` must be -1 or more.
+
 ---
 
 ## 5. Running the Application
@@ -310,7 +318,35 @@ Validation errors (422) add an `errors` list. Each item has `loc`, `msg`, and `t
 | 503    | `SERVICE_UNAVAILABLE` | `ServiceUnavailableException`               |
 | 503    | `DATABASE_ERROR`      | Database operation failure                  |
 
-Unknown status codes from `HTTPException` use the code `HTTP_ERROR`. Unhandled errors and database errors log the details on the server and return a generic message. SQL text, credentials, and internal exception text are never sent to the client.
+Example validation error response (HTTP 422):
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Validation failed",
+    "status": 422,
+    "errors": [
+      {
+        "loc": ["body", "count"],
+        "msg": "Field required",
+        "type": "missing"
+      }
+    ]
+  }
+}
+```
+
+Unknown status codes from `HTTPException` use the code `HTTP_ERROR`.
+
+Error handling rules:
+
+- Unhandled errors and database errors log the details on the server and return a generic message.
+- SQL text, credentials, and internal exception text are never sent to the client.
+- `UnauthorizedException` accepts headers, for example `WWW-Authenticate`.
+- `ApiException` accepts `headers` and `errors` when an endpoint needs them.
+- Validation errors keep only `loc`, `msg`, and `type`.
+- Errors in 5xx responses are logged with the method, path, and exception type.
 
 ---
 
@@ -320,7 +356,7 @@ Unknown status codes from `HTTPException` use the code `HTTP_ERROR`. Unhandled e
 
 | File        | Responsibility |
 |-------------|----------------|
-| `main.py`   | Builds the FastAPI app. Sets exception handlers, CORS, lifespan, routers, and the root `/health` endpoint. Exports `create_application()` and the shared `app` instance. |
+| `main.py`   | Builds the FastAPI app. Registers the error handlers, CORS, lifespan, routers, and the root `/health` endpoint. Also replaces the default 404 response with the standard error body. Exports `create_application()` and the shared `app` instance. |
 
 Use `create_application()` in tests that need a clean app instance. Use `app` for normal runs.
 
@@ -329,12 +365,37 @@ Use `create_application()` in tests that need a clean app instance. Use `app` fo
 | File               | Responsibility |
 |--------------------|----------------|
 | `config.py`        | Static constants: `API_VERSION`, `API_V1_STR`, default app name, version, host, and port. |
-| `settings.py`      | `CypherAISettings` model and the cached `get_settings()` accessor. Includes PostgreSQL settings and the `async_database_url` property. |
+| `settings.py`      | `CypherAISettings` model and the cached `get_settings()` accessor. Includes PostgreSQL settings, config validation, and the `async_database_url` property. |
 | `logging.py`       | `setup_logging()` and `get_logger(name)`. One log format for the whole app. |
-| `exceptions.py`    | `ApiException` and its subclasses (`NotFoundException`, `BadRequestException`, `UnauthorizedException`, `ForbiddenException`), plus four handlers that build the standard error envelope. |
-| `schemas.py`       | Shared Pydantic models: `BaseResponse`, `ErrorDetail`, `ErrorResponse`, `HealthResponse`, `ReadinessResponse`. |
+| `exceptions.py`    | API error classes and all error handlers. See the tables below. |
+| `schemas.py`       | Shared Pydantic models: `BaseResponse`, `ErrorDetail`, `ErrorResponse`, `HealthResponse`, `ReadinessResponse`. `ErrorResponse` matches the error body. |
 | `dependencies.py`  | Shared FastAPI dependencies. `get_app_settings` returns the settings singleton. |
-| `lifecycle.py`     | `create_lifespan(app)`. Startup sets up logging and logs the configuration. Shutdown logs and disposes the database engine. |
+| `lifecycle.py`     | `create_lifespan(app)`. Startup sets up logging, logs the configuration, and builds the database engine (password hidden). Shutdown logs and disposes the database engine. |
+
+Exception classes in `exceptions.py`:
+
+| Class | Status | Default code |
+|-------|--------|--------------|
+| `ApiException` | any | `INTERNAL_ERROR` (override with `error_code`) |
+| `BadRequestException` | 400 | `BAD_REQUEST` |
+| `UnauthorizedException` | 401 | `UNAUTHORIZED` |
+| `ForbiddenException` | 403 | `FORBIDDEN` |
+| `NotFoundException` | 404 | `NOT_FOUND` |
+| `ConflictException` | 409 | `CONFLICT` |
+| `TooManyRequestsException` | 429 | `TOO_MANY_REQUESTS` |
+| `ServiceUnavailableException` | 503 | `SERVICE_UNAVAILABLE` |
+
+Error handlers in `exceptions.py`, registered in `main.py`:
+
+| Handler | Catches | Response |
+|---------|---------|----------|
+| `http_exception_handler` | `HTTPException`, Starlette HTTP errors | Status from the error, code from the status map |
+| `validation_exception_handler` | `RequestValidationError` | 422 `VALIDATION_ERROR` with safe `errors` |
+| `response_validation_exception_handler` | `ResponseValidationError` | 500 `INTERNAL_ERROR` |
+| `api_exception_handler` | `ApiException` and subclasses | Status and code from the exception |
+| `integrity_error_handler` | SQLAlchemy `IntegrityError` | 409 `CONFLICT` |
+| `database_exception_handler` | Other SQLAlchemy errors | 503 `DATABASE_ERROR` |
+| `generic_exception_handler` | Any other exception | 500 `INTERNAL_ERROR` |
 
 ### `backend/core/database/`
 
@@ -506,12 +567,13 @@ A skipped test is not proof of real database connectivity.
 
 | File                          | Type        | What it checks |
 |-------------------------------|-------------|----------------|
-| `test_database_config.py`     | Unit        | Settings loading, URL building, password encoding, `.env.example` keys. |
+| `test_exceptions.py`          | Unit        | Error format for 404, 405, all exception classes, headers, hidden validation input, response schema failure, database errors, and unhandled 500. |
+| `test_database_config.py`     | Unit        | Settings loading, URL building, password encoding, `.env.example` keys, and rejected invalid values. |
 | `test_database_engine.py`     | Unit        | Engine creation, asyncpg dialect, singleton engine, session factory, `Base` models. |
 | `test_database_session.py`    | Unit        | `get_db` yields a session, closes it, rolls back on error, survives rollback errors, creates a session per request. |
 | `test_database_integration.py`| Integration | Real `SELECT 1`, session close, commit and rollback, `get_db` rollback, pool cleanup. |
 | `test_health_ready.py`        | Unit + Integration | Readiness 200 and safe 503, unreachable database, Day 1 endpoints, lifespan engine dispose. |
-| `test_app_init.py`, `test_config.py`, `test_exceptions.py`, `test_health.py`, `test_routing.py`, `test_startup.py`, `test_docs_openapi.py` | Unit | Day 1 application behavior. |
+| `test_app_init.py`, `test_config.py`, `test_health.py`, `test_routing.py`, `test_startup.py`, `test_docs_openapi.py` | Unit | Application setup, routing, health, docs, and startup logs. |
 
 Current result: **75 passed** when the test database is available. With the database down: **67 passed, 8 skipped**.
 
