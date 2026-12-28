@@ -1,7 +1,9 @@
 """FastAPI application factory for Cypher-AI backend."""
 from fastapi import FastAPI
-from fastapi.exceptions import HTTPException, RequestValidationError
+from fastapi.exceptions import HTTPException, RequestValidationError, ResponseValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import Request
 
 from backend.api.v1 import router as v1_router
@@ -9,8 +11,11 @@ from backend.core.config import API_V1_STR
 from backend.core.exceptions import (
     ApiException,
     api_exception_handler,
+    database_exception_handler,
     generic_exception_handler,
     http_exception_handler,
+    integrity_error_handler,
+    response_validation_exception_handler,
     validation_exception_handler,
 )
 from backend.core.lifecycle import create_lifespan
@@ -44,12 +49,20 @@ def create_application() -> FastAPI:
     application.router.lifespan_context = create_lifespan(application)
 
     # --- Exception handlers ---
+    # Starlette picks the most specific handler for the raised exception.
     application.add_exception_handler(Exception, generic_exception_handler)
-    application.add_exception_handler(HTTPException, http_exception_handler)
+    application.add_exception_handler(
+        StarletteHTTPException, http_exception_handler
+    )
     application.add_exception_handler(
         RequestValidationError, validation_exception_handler
     )
+    application.add_exception_handler(
+        ResponseValidationError, response_validation_exception_handler
+    )
     application.add_exception_handler(ApiException, api_exception_handler)
+    application.add_exception_handler(IntegrityError, integrity_error_handler)
+    application.add_exception_handler(SQLAlchemyError, database_exception_handler)
 
     # Override Starlette's default 404 handler for a consistent error shape.
     # Starlette 0.27.x stores the fallback handler as `router.default`.

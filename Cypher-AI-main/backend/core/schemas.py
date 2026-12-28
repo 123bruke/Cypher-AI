@@ -12,18 +12,18 @@ class BaseResponse(BaseModel):
 
 
 class ErrorDetail(BaseModel):
-    """Single error detail in an error response."""
+    """Standard error payload returned under the "error" key."""
 
-    loc: list[str] | None = None
-    msg: str | None = None
-    type: str | None = None
+    code: str
+    message: str
+    status: int
+    errors: list[dict[str, Any]] | None = None
 
 
 class ErrorResponse(BaseModel):
-    """Standard error response envelope."""
+    """Standard error response envelope for all API errors."""
 
-    success: bool = False
-    error: dict[str, Any] | None = None
+    error: ErrorDetail
 
 
 class HealthResponse(BaseModel):
