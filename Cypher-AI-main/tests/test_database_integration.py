@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.database import (
     create_engine_from_settings,
@@ -35,15 +35,6 @@ def run_and_dispose(coro_fn: Callable[[], Awaitable[Any]]) -> Any:
             reset_settings()
 
     return asyncio.run(wrapper())
-
-
-@pytest.fixture
-def db_engine(test_db_env) -> AsyncEngine:
-    """Per-test engine, disposed in teardown on the same loop."""
-    engine = asyncio.run(
-        asyncio.sleep(0)  # placeholder to keep loop creation inline
-    )
-    raise AssertionError("use run_and_dispose instead")  # pragma: no cover
 
 
 def test_select_one_with_async_connection(test_db_env) -> None:
@@ -169,6 +160,7 @@ def test_engine_pool_closes_after_dispose(test_db_env) -> None:
                 assert engine.pool.checkedout() == 1
         finally:
             await engine.dispose()
-        assert engine.pool.size() == 0
+        assert engine.pool.checkedin() == 0
+        assert engine.pool.checkedout() == 0
 
-    asyncio.run(body)
+    asyncio.run(body())
