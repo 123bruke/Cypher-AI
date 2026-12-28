@@ -37,6 +37,18 @@ def test_engine_from_settings_uses_asyncpg() -> None:
         asyncio.run(engine.dispose())
 
 
+def test_engine_enables_pool_pre_ping_and_pool_settings() -> None:
+    settings = CypherAISettings(_env_file=None)
+    engine = create_engine_from_settings(settings)
+    try:
+        pool = engine.pool
+        assert pool._pre_ping is True
+        assert pool.size() == settings.db_pool_size
+        assert pool._max_overflow == settings.db_max_overflow
+    finally:
+        asyncio.run(engine.dispose())
+
+
 def test_get_engine_returns_singleton() -> None:
     first = get_engine()
     second = get_engine()

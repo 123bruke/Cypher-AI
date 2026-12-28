@@ -497,7 +497,7 @@ A skipped test is not proof of real database connectivity.
 | `test_health_ready.py`        | Unit + Integration | Readiness 200 and safe 503, unreachable database, Day 1 endpoints, lifespan engine dispose. |
 | `test_app_init.py`, `test_config.py`, `test_exceptions.py`, `test_health.py`, `test_routing.py`, `test_startup.py`, `test_docs_openapi.py` | Unit | Day 1 application behavior. |
 
-Current result: **59 passed** when the test database is available. With the database down: **51 passed, 8 skipped**.
+Current result: **66 passed** when the test database is available. With the database down: **58 passed, 8 skipped**.
 
 `pytest.ini` sets `testpaths = tests`, `addopts = -q`, and `asyncio_mode = auto`.
 

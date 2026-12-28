@@ -1,6 +1,9 @@
 """Tests for PostgreSQL settings loading."""
 from pathlib import Path
 
+import pytest
+from pydantic import ValidationError
+
 from backend.core.settings import CypherAISettings, get_settings
 
 
@@ -95,6 +98,57 @@ def test_source_has_no_hardcoded_database_password() -> None:
         / "settings.py"
     ).read_text(encoding="utf-8")
     assert 'db_password: str = Field(default=""' in settings_file
+
+
+def test_database_url_with_unknown_scheme_is_rejected(monkeypatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", "mysql://u:p@localhost:3306/mydb")
+    with pytest.raises(ValidationError, match="DATABASE_URL must start with"):
+        CypherAISettings(_env_file=None)
+
+
+def test_blank_required_database_settings_are_rejected(monkeypatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", "")
+    for key in ("DB_HOST", "DB_USER", "DB_NAME"):
+        monkeypatch.setenv("DB_PORT", "5432")
+        monkeypatch.setenv(key, "   ")
+        with pytest.raises(ValidationError, match=f"{key.lower()} must not be empty"):
+            CypherAISettings(_env_file=None)
+        monkeypatch.setenv(key, "ok")
+
+
+def test_db_port_out_of_range_is_rejected(monkeypatch) -> None:
+    for bad_port in ("0", "70000"):
+        monkeypatch.setenv("DB_PORT", bad_port)
+        with pytest.raises(ValidationError):
+            CypherAISettings(_env_file=None)
+
+
+def test_invalid_pool_settings_are_rejected(monkeypatch) -> None:
+    cases = {
+        "DB_POOL_SIZE": "0",
+        "DB_MAX_OVERFLOW": "-1",
+        "DB_POOL_TIMEOUT": "0",
+        "DB_POOL_RECYCLE": "-2",
+    }
+    for key, bad_value in cases.items():
+        monkeypatch.setenv(key, bad_value)
+        with pytest.raises(ValidationError):
+            CypherAISettings(_env_file=None)
+        monkeypatch.delenv(key)
+
+
+def test_whitespace_in_required_settings_is_stripped(monkeypatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", "  ")
+    monkeypatch.setenv("DB_HOST", "  db.internal  ")
+    monkeypatch.setenv("DB_USER", " cypher ")
+    monkeypatch.setenv("DB_NAME", " cypher_db ")
+
+    settings = CypherAISettings(_env_file=None)
+
+    assert settings.database_url == ""
+    assert settings.db_host == "db.internal"
+    assert settings.db_user == "cypher"
+    assert settings.db_name == "cypher_db"
 
 
 def test_get_settings_returns_cached_instance(monkeypatch) -> None:
