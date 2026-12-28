@@ -1,15 +1,11 @@
 """FastAPI application factory for Cypher-AI backend."""
-from typing import Any
-
-from fastapi import FastAPI, status
+from fastapi import FastAPI
 from fastapi.exceptions import HTTPException, RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
-from pydantic import ValidationError
+from starlette.requests import Request
 
 from backend.api.v1 import router as v1_router
 from backend.core.config import API_V1_STR
-from backend.core.dependencies import get_app_settings
 from backend.core.exceptions import (
     ApiException,
     api_exception_handler,
@@ -22,6 +18,17 @@ from backend.core.schemas import HealthResponse
 from backend.core.settings import get_settings
 
 
+def _build_404_app() -> object:
+    """Build an ASGI app that returns the standard error envelope for 404."""
+
+    async def not_found_asgi(scope: dict, receive: callable, send: callable) -> None:
+        request = Request(scope, receive=receive, send=send)
+        response = http_exception_handler(request, HTTPException(404, "Not Found"))
+        await response(scope, receive, send)
+
+    return not_found_asgi
+
+
 def create_application() -> FastAPI:
     """Create and configure the FastAPI application."""
     settings = get_settings()
@@ -30,13 +37,13 @@ def create_application() -> FastAPI:
         title=settings.app_name,
         version=settings.app_version,
         debug=settings.debug,
-        openapi_url=f"{API_V1_STR}/openapi.json",
+        openapi_url="/openapi.json",
         docs_url="/docs",
         redoc_url="/redoc",
     )
     application.router.lifespan_context = create_lifespan(application)
 
-    # --- Exception handlers (registered early, override all routes) ---
+    # --- Exception handlers ---
     application.add_exception_handler(Exception, generic_exception_handler)
     application.add_exception_handler(HTTPException, http_exception_handler)
     application.add_exception_handler(
@@ -44,16 +51,19 @@ def create_application() -> FastAPI:
     )
     application.add_exception_handler(ApiException, api_exception_handler)
 
+    # Override Starlette's default 404 handler for a consistent error shape.
+    # Starlette 0.27.x stores the fallback handler as `router.default`.
+    if getattr(application.router, "default", None) is not None:
+        application.router.default = _build_404_app()
+
     # --- CORS middleware (environment-driven) ---
-    cors_origins_raw = settings.cors_origins
     origins = [
         origin.strip()
-        for origin in cors_origins_raw.split(",")
+        for origin in settings.cors_origins.split(",")
         if origin.strip()
     ]
-
-    # '*' with allow_credentials=True is not allowed; use explicit list.
     allow_all = "*" in origins and len(origins) == 1
+
     if allow_all:
         application.add_middleware(
             CORSMiddleware,
@@ -65,7 +75,7 @@ def create_application() -> FastAPI:
     else:
         application.add_middleware(
             CORSMiddleware,
-            allow_origins=origins or ["*"],  # fallback if empty
+            allow_origins=origins or ["*"],
             allow_credentials=True,
             allow_methods=["*"],
             allow_headers=["*"],
@@ -89,35 +99,7 @@ def create_application() -> FastAPI:
     return application
 
 
-def override_default_handlers(application: FastAPI) -> None:
-    """Override default FastAPI/Starlette error handlers for consistent responses.
-
-    Workaround for Starlette's built-in 404 handler returning
-    {'detail': 'Not Found'} instead of our standard error envelope.
-    """
-    # Starlette stores exception handlers on the router object itself.
-    # In starlette 0.27.x these are stored as `_exception_handlers` on
-    # the APIRouter. We patch the 404 entry to use our handler.
-    from starlette.routing import Route
-
-    router = getattr(application, "router", None)
-    if router is None:
-        return
-
-    # Try the private _exception_handlers dict (starlette internal)
-    handlers = getattr(router, "_exception_handlers", None)
-    if handlers is not None and isinstance(handlers, dict):
-        handlers[404] = http_exception_handler
-        return
-
-    # Fallback: replace the 404 Route's handler if it exists
-    for route in getattr(router, "routes", []):
-        if isinstance(route, Route) and route.path == "/" and hasattr(route, "http_exception"):
-            pass  # no direct replacement here
-
-
 app = create_application()
-override_default_handlers(app)
 
 
 if __name__ == "__main__":
