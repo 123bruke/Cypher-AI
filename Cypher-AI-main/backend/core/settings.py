@@ -3,6 +3,7 @@ from functools import lru_cache
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import URL
 
 
 class CypherAISettings(BaseSettings):
@@ -29,8 +30,20 @@ class CypherAISettings(BaseSettings):
     # CORS
     cors_origins: str = Field(default="*", env="CORS_ORIGINS")
 
-    # Database (optional, for future use)
+    # Database (PostgreSQL)
+    # Set DATABASE_URL to use a full connection string. Otherwise the
+    # connection is built from the DB_* values below.
     database_url: str = Field(default="", env="DATABASE_URL")
+    db_host: str = Field(default="127.0.0.1", env="DB_HOST")
+    db_port: int = Field(default=5432, env="DB_PORT")
+    db_user: str = Field(default="postgres", env="DB_USER")
+    db_password: str = Field(default="", env="DB_PASSWORD")
+    db_name: str = Field(default="cypher_ai", env="DB_NAME")
+    db_pool_size: int = Field(default=5, env="DB_POOL_SIZE")
+    db_max_overflow: int = Field(default=10, env="DB_MAX_OVERFLOW")
+    db_pool_timeout: int = Field(default=30, env="DB_POOL_TIMEOUT")
+    db_pool_recycle: int = Field(default=1800, env="DB_POOL_RECYCLE")
+    db_echo: bool = Field(default=False, env="DB_ECHO")
 
     # Logging
     log_level: str = Field(default="INFO", env="LOG_LEVEL")
@@ -40,6 +53,25 @@ class CypherAISettings(BaseSettings):
     access_token_expire_minutes: int = Field(
         default=30, env="ACCESS_TOKEN_EXPIRE_MINUTES"
     )
+
+    @property
+    def async_database_url(self) -> str:
+        """Return the PostgreSQL connection URL for the asyncpg driver."""
+        if self.database_url:
+            url = self.database_url
+            if url.startswith("postgres://"):
+                url = "postgresql+asyncpg://" + url[len("postgres://") :]
+            elif url.startswith("postgresql://"):
+                url = "postgresql+asyncpg://" + url[len("postgresql://") :]
+            return url
+        return URL.create(
+            drivername="postgresql+asyncpg",
+            username=self.db_user,
+            password=self.db_password,
+            host=self.db_host,
+            port=self.db_port,
+            database=self.db_name,
+        ).render_as_string(hide_password=False)
 
 
 @lru_cache
