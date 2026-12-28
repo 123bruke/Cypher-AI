@@ -294,7 +294,23 @@ All errors use one shape:
 }
 ```
 
-This includes unknown routes (404), validation errors (422), and unhandled exceptions (500). Unhandled exceptions log the details and return a generic message.
+Validation errors (422) add an `errors` list. Each item has `loc`, `msg`, and `type`. The rejected input is removed so request bodies do not appear in the response.
+
+| Status | Code                  | Raised by                                   |
+|--------|-----------------------|---------------------------------------------|
+| 400    | `BAD_REQUEST`         | `BadRequestException`                       |
+| 401    | `UNAUTHORIZED`        | `UnauthorizedException`                     |
+| 403    | `FORBIDDEN`           | `ForbiddenException`                        |
+| 404    | `NOT_FOUND`           | `NotFoundException`, unknown route           |
+| 405    | `METHOD_NOT_ALLOWED`  | Wrong HTTP method                           |
+| 409    | `CONFLICT`            | `ConflictException`, database constraint    |
+| 422    | `VALIDATION_ERROR`    | Invalid request data                        |
+| 429    | `TOO_MANY_REQUESTS`   | `TooManyRequestsException`                  |
+| 500    | `INTERNAL_ERROR`      | Unhandled error, response schema mismatch   |
+| 503    | `SERVICE_UNAVAILABLE` | `ServiceUnavailableException`               |
+| 503    | `DATABASE_ERROR`      | Database operation failure                  |
+
+Unknown status codes from `HTTPException` use the code `HTTP_ERROR`. Unhandled errors and database errors log the details on the server and return a generic message. SQL text, credentials, and internal exception text are never sent to the client.
 
 ---
 
@@ -497,7 +513,7 @@ A skipped test is not proof of real database connectivity.
 | `test_health_ready.py`        | Unit + Integration | Readiness 200 and safe 503, unreachable database, Day 1 endpoints, lifespan engine dispose. |
 | `test_app_init.py`, `test_config.py`, `test_exceptions.py`, `test_health.py`, `test_routing.py`, `test_startup.py`, `test_docs_openapi.py` | Unit | Day 1 application behavior. |
 
-Current result: **66 passed** when the test database is available. With the database down: **58 passed, 8 skipped**.
+Current result: **75 passed** when the test database is available. With the database down: **67 passed, 8 skipped**.
 
 `pytest.ini` sets `testpaths = tests`, `addopts = -q`, and `asyncio_mode = auto`.
 
