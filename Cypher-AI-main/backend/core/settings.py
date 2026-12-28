@@ -1,7 +1,7 @@
 """Pydantic Settings configuration for Cypher-AI backend."""
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
@@ -35,14 +35,14 @@ class CypherAISettings(BaseSettings):
     # connection is built from the DB_* values below.
     database_url: str = Field(default="", env="DATABASE_URL")
     db_host: str = Field(default="127.0.0.1", env="DB_HOST")
-    db_port: int = Field(default=5432, env="DB_PORT")
+    db_port: int = Field(default=5432, ge=1, le=65535, env="DB_PORT")
     db_user: str = Field(default="postgres", env="DB_USER")
     db_password: str = Field(default="", env="DB_PASSWORD")
     db_name: str = Field(default="cypher_ai", env="DB_NAME")
-    db_pool_size: int = Field(default=5, env="DB_POOL_SIZE")
-    db_max_overflow: int = Field(default=10, env="DB_MAX_OVERFLOW")
-    db_pool_timeout: int = Field(default=30, env="DB_POOL_TIMEOUT")
-    db_pool_recycle: int = Field(default=1800, env="DB_POOL_RECYCLE")
+    db_pool_size: int = Field(default=5, ge=1, env="DB_POOL_SIZE")
+    db_max_overflow: int = Field(default=10, ge=0, env="DB_MAX_OVERFLOW")
+    db_pool_timeout: int = Field(default=30, ge=1, env="DB_POOL_TIMEOUT")
+    db_pool_recycle: int = Field(default=1800, ge=-1, env="DB_POOL_RECYCLE")
     db_echo: bool = Field(default=False, env="DB_ECHO")
 
     # Logging
@@ -53,6 +53,29 @@ class CypherAISettings(BaseSettings):
     access_token_expire_minutes: int = Field(
         default=30, env="ACCESS_TOKEN_EXPIRE_MINUTES"
     )
+
+    @field_validator("database_url")
+    @classmethod
+    def _validate_database_url(cls, value: str) -> str:
+        """Reject full URLs that do not point to PostgreSQL."""
+        value = value.strip()
+        if value and not value.startswith(
+            ("postgres://", "postgresql://", "postgresql+asyncpg://")
+        ):
+            raise ValueError(
+                "DATABASE_URL must start with postgresql+asyncpg://, "
+                "postgresql://, or postgres://"
+            )
+        return value
+
+    @field_validator("db_host", "db_user", "db_name")
+    @classmethod
+    def _validate_required_text(cls, value: str, info: ValidationInfo) -> str:
+        """Reject empty or blank required database settings."""
+        value = value.strip()
+        if not value:
+            raise ValueError(f"{info.field_name} must not be empty")
+        return value
 
     @property
     def async_database_url(self) -> str:
