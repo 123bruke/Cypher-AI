@@ -4,13 +4,11 @@ Add your v1 endpoints here. Import and include in app/api/routes.py.
 """
 from fastapi import APIRouter
 
-from backend.api.v1.health import router as health_router
 from backend.core.schemas import APIInfoResponse, APIRootResponse, HealthResponse
 from backend.core.settings import get_settings
 from backend.services.system import build_api_info, build_api_root, build_health
 
 router = APIRouter()
-router.include_router(health_router)
 
 
 @router.get("/", response_model=APIRootResponse, tags=["system"], summary="API root")

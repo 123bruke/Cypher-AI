@@ -29,11 +29,17 @@ Cypher-AI-main/
 │   ├── __init__.py
 │   ├── cypher.py                  # Copy of the original script
 │   ├── api/
-│   │   ├── __init__.py            # Exports the v1 router
+│   │   ├── __init__.py            # Exports the v1 and central routers
+│   │   ├── router.py              # Central API router (version registration)
 │   │   └── v1/
 │   │       ├── __init__.py        # Re-exports the v1 router
+│   │       ├── router.py          # Aggregates v1 domain routers
 │   │       ├── health.py          # Database readiness endpoint
-│   │       └── routes.py          # Base v1 endpoints
+│   │       ├── routes.py          # Base v1 endpoints
+│   │       ├── genes.py           # Genes domain router (placeholder)
+│   │       ├── proteins.py        # Proteins domain router (placeholder)
+│   │       ├── diseases.py        # Diseases domain router (placeholder)
+│   │       └── pathways.py        # Pathways domain router (placeholder)
 │   ├── app/
 │   │   ├── __init__.py
 │   │   └── main.py                # FastAPI app factory and entry point
@@ -517,10 +523,13 @@ Database rules:
 
 | File           | Responsibility |
 |----------------|----------------|
-| `__init__.py`  | Exports `v1_router`. |
-| `v1/__init__.py` | Re-exports the v1 `router`. |
-| `v1/routes.py` | Defines `GET /`, `/info`, and `/health`. Adds the health router. Each route sets `response_model` and returns a schema object from a service function. |
+| `__init__.py`  | Exports `v1_router` and the central `api_router`. |
+| `router.py`    | Central API router. Registers the v1 router. Add new versions here. |
+| `v1/__init__.py` | Re-exports the aggregated v1 `router`. |
+| `v1/router.py` | Aggregates the v1 domain routers (routes, health, genes, proteins, diseases, pathways). |
+| `v1/routes.py` | Defines `GET /`, `/info`, and `/health`. Each route sets `response_model` and returns a schema object from a service function. |
 | `v1/health.py` | Defines `GET /health/ready` with `response_model=ReadinessResponse`. Uses the `get_db` dependency and calls the service function. |
+| `v1/genes.py`, `v1/proteins.py`, `v1/diseases.py`, `v1/pathways.py` | Domain routers with their own prefix and tag. Endpoints are added in later tasks. |
 
 API rules:
 
