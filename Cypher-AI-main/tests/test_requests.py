@@ -177,7 +177,8 @@ def test_invalid_json_body_returns_422_envelope(fresh_app, fresh_client):
     response = fresh_client.post(
         "/items", content="{bad", headers={"content-type": "application/json"}
     )
-    _assert_validation_error(response, ["body"], "json_invalid")
+    error = _assert_validation_error(response, ["body", "1"], "json_invalid")
+    assert "{bad" not in str(error)
 
 
 def test_validation_error_does_not_echo_password(fresh_app, fresh_client):
@@ -185,10 +186,12 @@ def test_validation_error_does_not_echo_password(fresh_app, fresh_client):
     async def login(payload: SecretRequest):
         return {"ok": True}
 
-    response = fresh_client.post("/login", json={"password": "  super-secret  "})
+    response = fresh_client.post("/login", json={"password": ["super-secret"]})
     assert response.status_code == 422
     assert "super-secret" not in response.text
-    error = _assert_validation_error(response, ["body", "password"])
+    error = _assert_validation_error(
+        response, ["body", "password"], "string_type"
+    )
     assert "input" not in error["errors"][0]
 
 
@@ -207,7 +210,7 @@ def test_pydantic_validation_error_handler_returns_422_envelope():
     from starlette.requests import Request
 
     try:
-        SecretRequest.model_validate({"password": "  secret  "})
+        SecretRequest.model_validate({})
     except ValidationError as exc:
         request = Request({"type": "http", "method": "POST", "path": "/login"})
         response = pydantic_validation_error_handler(request, exc)

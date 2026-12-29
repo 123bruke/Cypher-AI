@@ -44,6 +44,7 @@ Cypher-AI-main/
 │   │   ├── exceptions.py          # Error classes and handlers
 │   │   ├── lifecycle.py           # Startup and shutdown hooks
 │   │   ├── logging.py             # Central logging setup
+│   │   ├── requests.py            # Pydantic request models and helpers
 │   │   ├── schemas.py             # Shared response models
 │   │   ├── settings.py            # Pydantic Settings
 │   │   └── database/
@@ -65,6 +66,7 @@ Cypher-AI-main/
 │   ├── test_exceptions.py
 │   ├── test_health.py
 │   ├── test_health_ready.py
+│   ├── test_requests.py           # Request model rules and 422 errors
 │   ├── test_routing.py
 │   └── test_startup.py
 ├── cypher.py                      # Original script (unchanged)
@@ -347,6 +349,50 @@ Error handling rules:
 - `ApiException` accepts `headers` and `errors` when an endpoint needs them.
 - Validation errors keep only `loc`, `msg`, and `type`.
 - Errors in 5xx responses are logged with the method, path, and exception type.
+- Pydantic `ValidationError` raised in application code returns the same 422 body. This covers `validate_request`, dependencies, and service functions.
+
+### 6.4 Request validation
+
+The request system lives in `backend/core/requests.py`. Every JSON request body inherits from `BaseRequest`. The base class gives all requests the same rules:
+
+- Unknown fields are rejected with HTTP 422 (`extra_forbidden`).
+- Text values lose spaces at the start and end (`" gene "` becomes `"gene"`).
+- `ShortText` is a text value with 1 to 255 characters after trimming. Empty text or text with only spaces fails with HTTP 422.
+- Field rules come from Pydantic types, `Field` limits, and `@field_validator`.
+
+Example request model:
+
+```python
+from pydantic import Field, field_validator
+
+from backend.core.requests import BaseRequest, ShortText
+
+
+class CreateItemRequest(BaseRequest):
+    name: ShortText
+    count: int = Field(default=1, ge=1, le=10)
+
+    @field_validator("count")
+    @classmethod
+    def _limit_count(cls, value: int) -> int:
+        if value > 5:
+            raise ValueError("count must be 5 or less")
+        return value
+```
+
+Use it in an endpoint:
+
+```python
+@router.post("/items")
+async def create_item(payload: CreateItemRequest) -> BaseResponse:
+    return BaseResponse(data=payload.model_dump())
+```
+
+Use `validate_request(CreateItemRequest, data)` when data did not come from FastAPI body validation, for example from a worker or a service function. It raises Pydantic `ValidationError`. The registered `pydantic_validation_error_handler` changes it to HTTP 422 with the standard error body. No code is needed in the endpoint.
+
+A valid request reaches the endpoint. A bad request never reaches it. The client gets HTTP 422 `VALIDATION_ERROR` with the `errors` list, and the endpoint code does not run.
+
+`PaginationRequest` adds two common fields: `limit` (1 to 100, default 20) and `offset` (0 or more, default 0).
 
 ---
 
@@ -368,6 +414,7 @@ Use `create_application()` in tests that need a clean app instance. Use `app` fo
 | `settings.py`      | `CypherAISettings` model and the cached `get_settings()` accessor. Includes PostgreSQL settings, config validation, and the `async_database_url` property. |
 | `logging.py`       | `setup_logging()` and `get_logger(name)`. One log format for the whole app. |
 | `exceptions.py`    | API error classes and all error handlers. See the tables below. |
+| `requests.py`      | Pydantic request system: `BaseRequest`, `PaginationRequest`, `ShortText`, and `validate_request()`. |
 | `schemas.py`       | Shared Pydantic models: `BaseResponse`, `ErrorDetail`, `ErrorResponse`, `HealthResponse`, `ReadinessResponse`. `ErrorResponse` matches the error body. |
 | `dependencies.py`  | Shared FastAPI dependencies. `get_app_settings` returns the settings singleton. |
 | `lifecycle.py`     | `create_lifespan(app)`. Startup sets up logging, logs the configuration, and builds the database engine (password hidden). Shutdown logs and disposes the database engine. |
@@ -391,6 +438,7 @@ Error handlers in `exceptions.py`, registered in `main.py`:
 |---------|---------|----------|
 | `http_exception_handler` | `HTTPException`, Starlette HTTP errors | Status from the error, code from the status map |
 | `validation_exception_handler` | `RequestValidationError` | 422 `VALIDATION_ERROR` with safe `errors` |
+| `pydantic_validation_error_handler` | Pydantic `ValidationError` from app code | 422 `VALIDATION_ERROR` with safe `errors` |
 | `response_validation_exception_handler` | `ResponseValidationError` | 500 `INTERNAL_ERROR` |
 | `api_exception_handler` | `ApiException` and subclasses | Status and code from the exception |
 | `integrity_error_handler` | SQLAlchemy `IntegrityError` | 409 `CONFLICT` |
@@ -568,6 +616,7 @@ A skipped test is not proof of real database connectivity.
 | File                          | Type        | What it checks |
 |-------------------------------|-------------|----------------|
 | `test_exceptions.py`          | Unit        | Error format for 404, 405, all exception classes, headers, hidden validation input, response schema failure, database errors, and unhandled 500. |
+| `test_requests.py`            | Unit        | `BaseRequest` rules, `ShortText`, pagination limits, `validate_request`, 422 body errors, hidden secrets, and the Pydantic `ValidationError` handler. |
 | `test_database_config.py`     | Unit        | Settings loading, URL building, password encoding, `.env.example` keys, and rejected invalid values. |
 | `test_database_engine.py`     | Unit        | Engine creation, asyncpg dialect, singleton engine, session factory, `Base` models. |
 | `test_database_session.py`    | Unit        | `get_db` yields a session, closes it, rolls back on error, survives rollback errors, creates a session per request. |
@@ -575,7 +624,7 @@ A skipped test is not proof of real database connectivity.
 | `test_health_ready.py`        | Unit + Integration | Readiness 200 and safe 503, unreachable database, Day 1 endpoints, lifespan engine dispose. |
 | `test_app_init.py`, `test_config.py`, `test_health.py`, `test_routing.py`, `test_startup.py`, `test_docs_openapi.py` | Unit | Application setup, routing, health, docs, and startup logs. |
 
-Current result: **75 passed** when the test database is available. With the database down: **67 passed, 8 skipped**.
+Current result: **93 passed** when the test database is available. With the database down: **85 passed, 8 skipped**.
 
 `pytest.ini` sets `testpaths = tests`, `addopts = -q`, and `asyncio_mode = auto`.
 
