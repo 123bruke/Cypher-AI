@@ -36,8 +36,8 @@ Cypher-AI-main/
 │   │       ├── router.py          # Aggregates v1 domain routers
 │   │       ├── health.py          # Database readiness endpoint
 │   │       ├── routes.py          # Base v1 endpoints
-│   │       ├── genes.py           # Genes domain router (placeholder)
-│   │       ├── proteins.py        # Proteins domain router (placeholder)
+│   │       ├── genes.py           # Async gene lookup and history endpoints
+│   │       ├── proteins.py        # Async UniProt protein endpoint
 │   │       ├── diseases.py        # Diseases domain router (placeholder)
 │   │       └── pathways.py        # Pathways domain router (placeholder)
 │   ├── app/
@@ -430,6 +430,9 @@ Existing endpoint response models:
 | `GET /api/v1/` | `APIRootResponse` |
 | `GET /api/v1/info` | `APIInfoResponse` |
 | `GET /api/v1/health/ready` | `ReadinessResponse` |
+| `GET /api/v1/genes/{gene_id}` | `GeneOverviewResponse` |
+| `GET /api/v1/genes/{gene_id}/history` | `GeneLookupHistoryResponse` |
+| `GET /api/v1/proteins/{accession}` | `ProteinResponse` |
 
 Services return schema objects. Routes do not return dictionaries or database objects.
 
@@ -529,7 +532,8 @@ Database rules:
 | `v1/router.py` | Aggregates the v1 domain routers (routes, health, genes, proteins, diseases, pathways). |
 | `v1/routes.py` | Defines `GET /`, `/info`, and `/health`. Each route sets `response_model` and returns a schema object from a service function. |
 | `v1/health.py` | Defines `GET /health/ready` with `response_model=ReadinessResponse`. Uses the `get_db` dependency and calls the service function. |
-| `v1/genes.py`, `v1/proteins.py`, `v1/diseases.py`, `v1/pathways.py` | Domain routers with their own prefix and tag. Endpoints are added in later tasks. |
+| `v1/genes.py`, `v1/proteins.py` | Async domain endpoints. Gene lookup runs Ensembl, NCBI, and UniProt requests concurrently and stores a lookup record through the async database session. |
+| `v1/diseases.py`, `v1/pathways.py` | Domain routers with their own prefix and tag. Endpoints are added in later tasks. |
 
 API rules:
 
@@ -543,6 +547,8 @@ API rules:
 | File | Responsibility |
 |------|----------------|
 | `system.py` | Business logic for the existing system endpoints: `build_api_root()`, `build_api_info()`, `build_health()`, and `check_database_ready()`. Each function returns a response schema object. |
+| `genes.py` | Concurrent external provider lookup, partial failure handling, lookup history, and best-effort async database logging. |
+| `providers/` | Async Ensembl, NCBI, and UniProt clients. They reuse the shared HTTP client, apply timeouts, and enforce per-provider rate limits. |
 
 Routes pass validated input to service functions. Services do not build HTTP responses. They return schema objects or raise `ApiException` for API errors.
 
@@ -699,7 +705,7 @@ Current result: **125 passed** when the test database is available. With the dat
 ## 10. Known Limitations
 
 - **`cypher.py` does not run.** The script imports `xgboost`, which is not installed, and has syntax errors (`from xgboost import xg`, `sypmy`). The repository keeps the file unchanged. This does not affect the FastAPI backend.
-- **No production tables yet.** The database layer has the engine, session factory, and `Base` only. Models come in later tasks.
+- **No migration tool yet.** The app creates missing tables for registered models at startup in a best-effort step. Add a migration tool before production schema changes.
 - **Unused security settings.** `SECRET_KEY` and `ACCESS_TOKEN_EXPIRE_MINUTES` are loaded but not used yet.
 - **Pydantic warnings.** The `Field(env=...)` style causes deprecation warnings in Pydantic 2. The settings still work.
 - **Out of scope for Day 2.** Gene or protein schemas, Neo4j, BioCypher, ChromaDB, vector retrieval, GraphRAG, agents, and analysis algorithms are not part of this code.
