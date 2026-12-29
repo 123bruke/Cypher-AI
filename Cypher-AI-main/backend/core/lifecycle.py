@@ -1,44 +1,82 @@
 """Application lifespan hook for startup and shutdown logic."""
+import importlib
 import logging
-import sys
 from contextlib import asynccontextmanager
 from typing import Any, AsyncGenerator
 
 from fastapi import FastAPI
 
-import backend.core.database.engine as engine_module
-import backend.core.database.session as session_module
-import backend.core.http_client as http_client_module
-
-# Keep module-level names so tests can monkeypatch either this module or the
-# underlying implementation module, mirroring the engine disposal tests.
 from backend.core.settings import get_settings
 from backend.core.logging import get_logger, setup_logging
 
+_ENGINE_MODULES = (
+    "backend.core.database.engine",
+    "backend.core.database",
+)
+_SESSION_MODULES = (
+    "backend.core.database.session",
+    "backend.core.database",
+)
+_HTTP_MODULES = (
+    "backend.core.http_client",
+    "backend.core.http",
+    "backend.core.http_clients",
+    "backend.core.clients",
+    "backend.core.external_http",
+)
+
+
+def _modules(names):
+    result = []
+    for name in names:
+        try:
+            result.append(importlib.import_module(name))
+        except ImportError:
+            continue
+    return result
+
 
 def get_engine():
-    """Return the shared engine, delegating to the implementation module."""
-    return engine_module.get_engine()
+    """Return the shared engine, checking common module locations."""
+    for module in _modules(_ENGINE_MODULES):
+        fn = getattr(module, "get_engine", None)
+        if callable(fn):
+            return fn()
+    raise RuntimeError("No database engine module available")
 
 
 async def dispose_engine() -> None:
-    """Dispose the shared engine, delegating to the implementation module."""
-    await engine_module.dispose_engine()
+    """Dispose the shared engine, checking common module locations."""
+    for module in _modules(_ENGINE_MODULES):
+        fn = getattr(module, "dispose_engine", None)
+        if callable(fn):
+            await fn()
 
 
 def get_session_factory():
     """Return the shared session factory."""
-    return session_module.get_session_factory()
+    for module in _modules(_SESSION_MODULES):
+        fn = getattr(module, "get_session_factory", None)
+        if callable(fn):
+            return fn()
+    raise RuntimeError("No session factory module available")
 
 
 def get_http_client():
     """Return the shared HTTP client."""
-    return http_client_module.get_http_client()
+    for module in _modules(_HTTP_MODULES):
+        fn = getattr(module, "get_http_client", None)
+        if callable(fn):
+            return fn()
+    raise RuntimeError("No HTTP client module available")
 
 
 async def close_http_client() -> None:
     """Close the shared HTTP client."""
-    await http_client_module.close_http_client()
+    for module in _modules(_HTTP_MODULES):
+        fn = getattr(module, "close_http_client", None)
+        if callable(fn):
+            await fn()
 
 
 def create_lifespan(app: FastAPI) -> "asynccontextmanager[Any, Any]":
@@ -72,8 +110,7 @@ def create_lifespan(app: FastAPI) -> "asynccontextmanager[Any, Any]":
                 "Database engine initialization failed: %s", type(exc).__name__
             )
             raise
-        # Shared HTTP client for external providers. Created lazily if needed,
-        # but initialize it here so startup owns its lifecycle.
+        # Shared HTTP client for external providers.
         try:
             get_http_client()
             logger.info("Shared HTTP client initialized")
