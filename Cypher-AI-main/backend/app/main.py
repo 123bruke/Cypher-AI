@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import Request
 
+from backend.api import api_router
 from backend.api.v1 import router as v1_router
 from backend.core.config import API_V1_STR
 from backend.core.exceptions import (
@@ -100,8 +101,8 @@ def create_application() -> FastAPI:
             allow_headers=["*"],
         )
 
-    # --- API v1 router ---
-    application.include_router(v1_router, prefix=API_V1_STR)
+    # --- Central API router (versioned under /api/v1) ---
+    application.include_router(api_router, prefix=API_V1_STR)
 
     # --- Health endpoint (root-level) ---
     @application.get(
