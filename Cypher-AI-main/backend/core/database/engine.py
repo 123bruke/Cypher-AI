@@ -1,7 +1,11 @@
 """Centralized asynchronous SQLAlchemy engine for PostgreSQL."""
+import logging
+
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from backend.core.settings import CypherAISettings, get_settings
+
+logger = logging.getLogger("backend")
 
 _engine: AsyncEngine | None = None
 
@@ -15,7 +19,9 @@ def create_engine_from_settings(settings: CypherAISettings) -> AsyncEngine:
         max_overflow=settings.db_max_overflow,
         pool_timeout=settings.db_pool_timeout,
         pool_recycle=settings.db_pool_recycle,
-        pool_pre_ping=True,
+        pool_pre_ping=settings.db_pool_pre_ping,
+        pool_reset_on_return="rollback",
+        connect_args={"timeout": settings.db_connect_timeout},
     )
 
 

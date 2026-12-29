@@ -43,7 +43,21 @@ class CypherAISettings(BaseSettings):
     db_max_overflow: int = Field(default=10, ge=0, env="DB_MAX_OVERFLOW")
     db_pool_timeout: int = Field(default=30, ge=1, env="DB_POOL_TIMEOUT")
     db_pool_recycle: int = Field(default=1800, ge=-1, env="DB_POOL_RECYCLE")
+    db_pool_pre_ping: bool = Field(default=True, env="DB_POOL_PRE_PING")
+    db_connect_timeout: int = Field(default=10, ge=1, env="DB_CONNECT_TIMEOUT")
     db_echo: bool = Field(default=False, env="DB_ECHO")
+
+    # External HTTP clients
+    http_timeout: float = Field(default=30.0, ge=0.1, env="HTTP_TIMEOUT")
+    http_connect_timeout: float = Field(
+        default=10.0, ge=0.1, env="HTTP_CONNECT_TIMEOUT"
+    )
+    http_max_connections: int = Field(
+        default=20, ge=1, env="HTTP_MAX_CONNECTIONS"
+    )
+    http_max_keepalive_connections: int = Field(
+        default=10, ge=0, env="HTTP_MAX_KEEPALIVE_CONNECTIONS"
+    )
 
     # Logging
     log_level: str = Field(default="INFO", env="LOG_LEVEL")
