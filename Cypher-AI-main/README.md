@@ -31,9 +31,9 @@ Cypher-AI-main/
 │   ├── api/
 │   │   ├── __init__.py            # Exports the v1 router
 │   │   └── v1/
-│   │       ├── __init__.py        # v1 router and base endpoints
+│   │       ├── __init__.py        # Re-exports the v1 router
 │   │       ├── health.py          # Database readiness endpoint
-│   │       └── routes.py          # Re-exports the v1 router
+│   │       └── routes.py          # Base v1 endpoints
 │   ├── app/
 │   │   ├── __init__.py
 │   │   └── main.py                # FastAPI app factory and entry point
@@ -44,16 +44,22 @@ Cypher-AI-main/
 │   │   ├── exceptions.py          # Error classes and handlers
 │   │   ├── lifecycle.py           # Startup and shutdown hooks
 │   │   ├── logging.py             # Central logging setup
-│   │   ├── requests.py            # Pydantic request models and helpers
-│   │   ├── schemas.py             # Shared response models
+│   │   ├── requests.py            # Short import path for request helpers
 │   │   ├── settings.py            # Pydantic Settings
+│   │   ├── schemas/               # Pydantic schema package
+│   │   │   ├── __init__.py        # Public schema imports
+│   │   │   ├── base.py            # BaseSchema, BaseRequest, validate_request
+│   │   │   ├── common.py          # ShortText, pagination schemas
+│   │   │   ├── response.py        # Response envelopes and API response models
+│   │   │   └── health.py          # Health and readiness response models
 │   │   └── database/
 │   │       ├── __init__.py        # Public database API
 │   │       ├── base.py            # SQLAlchemy declarative Base
 │   │       ├── engine.py          # Shared async engine
 │   │       └── session.py         # Session factory and get_db dependency
 │   └── services/
-│       └── __init__.py            # Placeholder for future service modules
+│       ├── __init__.py
+│       └── system.py              # Services for the system endpoints
 ├── tests/
 │   ├── conftest.py                # Shared fixtures and helpers
 │   ├── test_app_init.py
@@ -68,6 +74,7 @@ Cypher-AI-main/
 │   ├── test_health_ready.py
 │   ├── test_requests.py           # Request model rules and 422 errors
 │   ├── test_routing.py
+│   ├── test_schemas.py            # Schema rules, response models, safe 500
 │   └── test_startup.py
 ├── cypher.py                      # Original script (unchanged)
 ├── .env.example                   # Environment template
@@ -353,7 +360,7 @@ Error handling rules:
 
 ### 6.4 Request validation
 
-The request system lives in `backend/core/requests.py`. Every JSON request body inherits from `BaseRequest`. The base class gives all requests the same rules:
+The request system lives in `backend/core/schemas/`. Every JSON request body inherits from `BaseRequest`. The base class gives all requests the same rules:
 
 - Unknown fields are rejected with HTTP 422 (`extra_forbidden`).
 - Text values lose spaces at the start and end (`" gene "` becomes `"gene"`).
@@ -394,6 +401,32 @@ A valid request reaches the endpoint. A bad request never reaches it. The client
 
 `PaginationRequest` adds two common fields: `limit` (1 to 100, default 20) and `offset` (0 or more, default 0).
 
+Use nested request models and `Literal` fields when an endpoint needs them. A bad nested value returns 422 with a full `loc`, for example `["body", "items", "1", "name"]`.
+
+No existing endpoint takes a request body today. All current endpoints are `GET` routes. The request system is ready for the endpoints added in later tasks.
+
+### 6.5 Response validation
+
+Every endpoint uses an explicit response schema through `response_model`. FastAPI checks the returned data and serializes it with the schema before it sends the response.
+
+- A valid response is converted to JSON from the schema.
+- A wrong field type, a missing required field, or an unknown field fails response validation.
+- The handler logs the method, path, and safe error details (`loc`, `msg`, `type`) on the server.
+- The client gets HTTP 500 `INTERNAL_ERROR` with the generic message. Invalid data is never returned as a success.
+- Response error logs never include response values.
+
+Existing endpoint response models:
+
+| Endpoint | `response_model` |
+|----------|------------------|
+| `GET /health` | `HealthResponse` |
+| `GET /api/v1/health` | `HealthResponse` |
+| `GET /api/v1/` | `APIRootResponse` |
+| `GET /api/v1/info` | `APIInfoResponse` |
+| `GET /api/v1/health/ready` | `ReadinessResponse` |
+
+Services return schema objects. Routes do not return dictionaries or database objects.
+
 ---
 
 ## 7. Folder Reference
@@ -414,10 +447,28 @@ Use `create_application()` in tests that need a clean app instance. Use `app` fo
 | `settings.py`      | `CypherAISettings` model and the cached `get_settings()` accessor. Includes PostgreSQL settings, config validation, and the `async_database_url` property. |
 | `logging.py`       | `setup_logging()` and `get_logger(name)`. One log format for the whole app. |
 | `exceptions.py`    | API error classes and all error handlers. See the tables below. |
-| `requests.py`      | Pydantic request system: `BaseRequest`, `PaginationRequest`, `ShortText`, and `validate_request()`. |
-| `schemas.py`       | Shared Pydantic models: `BaseResponse`, `ErrorDetail`, `ErrorResponse`, `HealthResponse`, `ReadinessResponse`. `ErrorResponse` matches the error body. |
+| `requests.py`      | Short import path for `BaseRequest`, `PaginationRequest`, `ShortText`, and `validate_request()`. The models are defined in `schemas/`. |
+| `schemas/`         | Pydantic schema package. See the table below. |
 | `dependencies.py`  | Shared FastAPI dependencies. `get_app_settings` returns the settings singleton. |
 | `lifecycle.py`     | `create_lifespan(app)`. Startup sets up logging, logs the configuration, and builds the database engine (password hidden). Shutdown logs and disposes the database engine. |
+
+Schemas in `backend/core/schemas/`:
+
+| File | Responsibility |
+|------|----------------|
+| `base.py` | `BaseSchema` (rejects unknown fields, trims text), `BaseRequest`, and `validate_request()`. |
+| `common.py` | `ShortText`, `PaginationRequest`, and `PaginationMeta`. |
+| `response.py` | `BaseResponse`, `ErrorDetail`, `ErrorResponse`, `MessageData`, `APIRootResponse`, `APIInfoData`, `APIInfoResponse`. |
+| `health.py` | `HealthResponse` and `ReadinessResponse`. |
+| `__init__.py` | Re-exports all schemas. Import from `backend.core.schemas`. |
+
+Schema rules:
+
+- Request schemas inherit from `BaseRequest`. Response schemas inherit from `BaseSchema`.
+- Request and response schemas are separate classes. No class is used for both.
+- Schemas are separate from SQLAlchemy models. No database model is returned from an endpoint.
+- Every schema rejects unknown fields. An unexpected request field gives 422. An unexpected response field gives 500 through the error handler, so a leak is not hidden.
+- Only add a schema when an endpoint or service uses it. Do not add empty domain schema files.
 
 Exception classes in `exceptions.py`:
 
@@ -439,7 +490,7 @@ Error handlers in `exceptions.py`, registered in `main.py`:
 | `http_exception_handler` | `HTTPException`, Starlette HTTP errors | Status from the error, code from the status map |
 | `validation_exception_handler` | `RequestValidationError` | 422 `VALIDATION_ERROR` with safe `errors` |
 | `pydantic_validation_error_handler` | Pydantic `ValidationError` from app code | 422 `VALIDATION_ERROR` with safe `errors` |
-| `response_validation_exception_handler` | `ResponseValidationError` | 500 `INTERNAL_ERROR` |
+| `response_validation_exception_handler` | `ResponseValidationError` | 500 `INTERNAL_ERROR`, logs method, path, and safe error details |
 | `api_exception_handler` | `ApiException` and subclasses | Status and code from the exception |
 | `integrity_error_handler` | SQLAlchemy `IntegrityError` | 409 `CONFLICT` |
 | `database_exception_handler` | Other SQLAlchemy errors | 503 `DATABASE_ERROR` |
@@ -467,19 +518,24 @@ Database rules:
 | File           | Responsibility |
 |----------------|----------------|
 | `__init__.py`  | Exports `v1_router`. |
-| `v1/__init__.py` | Builds the v1 router. Adds the base endpoints (`/`, `/info`, `/health`) and includes the health router. |
-| `v1/health.py` | Defines `GET /health/ready`. Uses the `get_db` dependency to run `SELECT 1`. |
-| `v1/routes.py` | Re-exports `v1_router` for compatibility. |
+| `v1/__init__.py` | Re-exports the v1 `router`. |
+| `v1/routes.py` | Defines `GET /`, `/info`, and `/health`. Adds the health router. Each route sets `response_model` and returns a schema object from a service function. |
+| `v1/health.py` | Defines `GET /health/ready` with `response_model=ReadinessResponse`. Uses the `get_db` dependency and calls the service function. |
 
 API rules:
 
-- Endpoints stay thin. Database access comes through dependencies.
-- Endpoints do not open database sessions directly.
+- Endpoints stay thin. They call service functions and return schema objects.
+- Every endpoint sets an explicit `response_model`.
+- Database access comes through dependencies. Endpoints do not open sessions directly.
 - Error responses use the shared error envelope.
 
 ### `backend/services/`
 
-This folder is a placeholder for future business logic. Day 2 does not add service modules.
+| File | Responsibility |
+|------|----------------|
+| `system.py` | Business logic for the existing system endpoints: `build_api_root()`, `build_api_info()`, `build_health()`, and `check_database_ready()`. Each function returns a response schema object. |
+
+Routes pass validated input to service functions. Services do not build HTTP responses. They return schema objects or raise `ApiException` for API errors.
 
 ### `backend/cypher.py` and `cypher.py` (root)
 
@@ -616,7 +672,8 @@ A skipped test is not proof of real database connectivity.
 | File                          | Type        | What it checks |
 |-------------------------------|-------------|----------------|
 | `test_exceptions.py`          | Unit        | Error format for 404, 405, all exception classes, headers, hidden validation input, response schema failure, database errors, and unhandled 500. |
-| `test_requests.py`            | Unit        | `BaseRequest` rules, `ShortText`, pagination limits, `validate_request`, 422 body errors, hidden secrets, and the Pydantic `ValidationError` handler. |
+| `test_requests.py`            | Unit        | `BaseRequest` rules, `ShortText`, pagination limits, `Literal` values, nested models, `model_validator`, `validate_request`, 422 body errors, hidden secrets, and the Pydantic `ValidationError` handler. |
+| `test_schemas.py`             | Unit        | Schema base rules, common schemas, response model fields and nested data, endpoint response models in OpenAPI, services, and safe logged 500 for response failures. |
 | `test_database_config.py`     | Unit        | Settings loading, URL building, password encoding, `.env.example` keys, and rejected invalid values. |
 | `test_database_engine.py`     | Unit        | Engine creation, asyncpg dialect, singleton engine, session factory, `Base` models. |
 | `test_database_session.py`    | Unit        | `get_db` yields a session, closes it, rolls back on error, survives rollback errors, creates a session per request. |
@@ -624,7 +681,7 @@ A skipped test is not proof of real database connectivity.
 | `test_health_ready.py`        | Unit + Integration | Readiness 200 and safe 503, unreachable database, Day 1 endpoints, lifespan engine dispose. |
 | `test_app_init.py`, `test_config.py`, `test_health.py`, `test_routing.py`, `test_startup.py`, `test_docs_openapi.py` | Unit | Application setup, routing, health, docs, and startup logs. |
 
-Current result: **93 passed** when the test database is available. With the database down: **85 passed, 8 skipped**.
+Current result: **125 passed** when the test database is available. With the database down: **117 passed, 8 skipped**.
 
 `pytest.ini` sets `testpaths = tests`, `addopts = -q`, and `asyncio_mode = auto`.
 
