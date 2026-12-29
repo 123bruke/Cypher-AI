@@ -172,7 +172,7 @@ def test_invalid_nested_body_returns_422_envelope(fresh_app, fresh_client):
         return payload.model_dump()
 
     response = fresh_client.post("/batch", json={"items": [{"name": "ok"}, {}]})
-    _assert_validation_error(response, ["body", "items", 1, "name"], "missing")
+    _assert_validation_error(response, ["body", "items", "1", "name"], "missing")
 
 
 def test_unsupported_literal_body_returns_422_envelope(fresh_app, fresh_client):

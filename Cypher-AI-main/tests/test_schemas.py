@@ -1,6 +1,4 @@
 """Tests for the schema architecture and response validation."""
-import logging
-
 import pytest
 from pydantic import ValidationError
 from starlette.testclient import TestClient
@@ -192,7 +190,12 @@ def test_openapi_lists_endpoint_response_schemas(client):
 # --- Response validation failures are safe and logged ----------------------
 
 
-def test_unexpected_internal_field_returns_safe_500_and_logs(fresh_app, caplog):
+def _client_log(capsys) -> str:
+    """Return the application log text written by one test client call."""
+    return capsys.readouterr().out
+
+
+def test_unexpected_internal_field_returns_safe_500_and_logs(fresh_app, capsys):
     @fresh_app.get("/leaky", response_model=HealthResponse)
     async def leaky():
         return {
@@ -202,32 +205,32 @@ def test_unexpected_internal_field_returns_safe_500_and_logs(fresh_app, caplog):
             "db_password": "super-secret-password",
         }
 
-    with caplog.at_level(logging.ERROR, logger="backend"):
-        with TestClient(fresh_app, raise_server_exceptions=False) as client:
-            response = client.get("/leaky")
+    with TestClient(fresh_app, raise_server_exceptions=False) as client:
+        response = client.get("/leaky")
+    log_text = _client_log(capsys)
     assert response.status_code == 500
     body = response.json()
     assert body["error"]["code"] == "INTERNAL_ERROR"
     assert body["error"]["status"] == 500
     assert "super-secret-password" not in response.text
-    assert "Response validation failed on GET /leaky" in caplog.text
-    assert "extra_forbidden" in caplog.text
-    assert "super-secret-password" not in caplog.text
+    assert "Response validation failed on GET /leaky" in log_text
+    assert "extra_forbidden" in log_text
+    assert "super-secret-password" not in log_text
 
 
-def test_wrong_response_type_returns_safe_500_and_logs(fresh_app, caplog):
+def test_wrong_response_type_returns_safe_500_and_logs(fresh_app, capsys):
     @fresh_app.get("/bad-ready", response_model=ReadinessResponse)
     async def bad_ready():
         return {"status": "ready", "database": 123}
 
-    with caplog.at_level(logging.ERROR, logger="backend"):
-        with TestClient(fresh_app, raise_server_exceptions=False) as client:
-            response = client.get("/bad-ready")
+    with TestClient(fresh_app, raise_server_exceptions=False) as client:
+        response = client.get("/bad-ready")
+    log_text = _client_log(capsys)
     assert response.status_code == 500
     assert response.json()["error"]["code"] == "INTERNAL_ERROR"
     assert "123" not in response.text
-    assert "Response validation failed on GET /bad-ready" in caplog.text
-    assert "database" in caplog.text
+    assert "Response validation failed on GET /bad-ready" in log_text
+    assert "database" in log_text
 
 
 def test_missing_response_field_returns_safe_500(fresh_app):
