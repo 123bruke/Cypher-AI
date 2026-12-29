@@ -13,6 +13,7 @@ from typing import Any
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError, ResponseValidationError
 from fastapi.responses import JSONResponse
+from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -140,7 +141,7 @@ def _error_response(
 
 
 def _safe_validation_errors(
-    exc: RequestValidationError | ResponseValidationError,
+    exc: RequestValidationError | ResponseValidationError | ValidationError,
 ) -> list[dict[str, Any]]:
     """Return validation errors without request input or raw exception objects.
 
@@ -175,6 +176,24 @@ def validation_exception_handler(
     request: Request, exc: RequestValidationError
 ) -> JSONResponse:
     """Handle request validation errors with safe details."""
+    return _error_response(
+        422,
+        "VALIDATION_ERROR",
+        "Validation failed",
+        errors=_safe_validation_errors(exc),
+    )
+
+
+def pydantic_validation_error_handler(
+    request: Request, exc: ValidationError
+) -> JSONResponse:
+    """Handle a Pydantic ValidationError raised in application code.
+
+    FastAPI changes body validation errors to RequestValidationError before
+    the route runs. A ValidationError can still come from validate_request,
+    a dependency, or a service function. It returns the same 422 envelope as
+    a body validation error.
+    """
     return _error_response(
         422,
         "VALIDATION_ERROR",

@@ -2,6 +2,7 @@
 from fastapi import FastAPI
 from fastapi.exceptions import HTTPException, RequestValidationError, ResponseValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import Request
@@ -15,6 +16,7 @@ from backend.core.exceptions import (
     generic_exception_handler,
     http_exception_handler,
     integrity_error_handler,
+    pydantic_validation_error_handler,
     response_validation_exception_handler,
     validation_exception_handler,
 )
@@ -56,6 +58,9 @@ def create_application() -> FastAPI:
     )
     application.add_exception_handler(
         RequestValidationError, validation_exception_handler
+    )
+    application.add_exception_handler(
+        ValidationError, pydantic_validation_error_handler
     )
     application.add_exception_handler(
         ResponseValidationError, response_validation_exception_handler
