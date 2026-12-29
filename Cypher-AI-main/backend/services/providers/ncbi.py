@@ -76,3 +76,23 @@ async def fetch_gene(
         "chromosome": record.get("chromosome"),
         "map_location": record.get("maplocation"),
     }
+
+
+async def check_availability(
+    *,
+    client: httpx.AsyncClient | None = None,
+    settings: CypherAISettings | None = None,
+) -> bool:
+    """Check that NCBI E-utilities answers a lightweight request."""
+    resolved = settings or get_settings()
+    base = resolved.ncbi_base_url.rstrip("/")
+    await request_json(
+        "ncbi",
+        f"{base}/einfo.fcgi",
+        params={"db": "gene", "retmode": "json"},
+        client=client,
+        settings=resolved,
+        min_interval=resolved.ncbi_min_interval,
+        max_retries=0,
+    )
+    return True

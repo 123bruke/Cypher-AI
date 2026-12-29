@@ -19,12 +19,23 @@ from backend.core.settings import get_settings
 from backend.models import GeneLookup
 from backend.services.genes import get_gene_overview
 from backend.services.providers import ensembl, ncbi, uniprot
+from backend.core.reliability import reset_reliability_state
 from backend.services.providers.base import (
     ProviderNotFound,
     ProviderTimeout,
     ProviderUnavailable,
     RateLimiter,
+    reset_transport_state,
 )
+
+
+@pytest.fixture(autouse=True)
+def _reset_provider_state():
+    reset_reliability_state()
+    reset_transport_state()
+    yield
+    reset_reliability_state()
+    reset_transport_state()
 
 
 class FakeSession:
@@ -331,7 +342,11 @@ def test_provider_timeout_maps_to_provider_timeout():
         lambda request: (_ for _ in ()).throw(httpx.ReadTimeout("slow"))
     )
     settings = get_settings().model_copy(
-        update={"ensembl_min_interval": 0.0, "external_request_timeout": 0.1}
+        update={
+            "ensembl_min_interval": 0.0,
+            "external_request_timeout": 0.1,
+            "external_max_retries": 0,
+        }
     )
 
     async def run():
@@ -442,7 +457,7 @@ def test_provider_http_errors_map_to_safe_results():
                 "TP53",
                 client=client,
                 settings=get_settings().model_copy(
-                    update={"ensembl_min_interval": 0.0}
+                    update={"ensembl_min_interval": 0.0, "external_max_retries": 0}
                 ),
             )
 

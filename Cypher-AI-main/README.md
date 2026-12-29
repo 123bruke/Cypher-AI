@@ -433,6 +433,7 @@ Existing endpoint response models:
 | `GET /api/v1/genes/{gene_id}` | `GeneOverviewResponse` |
 | `GET /api/v1/genes/{gene_id}/history` | `GeneLookupHistoryResponse` |
 | `GET /api/v1/proteins/{accession}` | `ProteinResponse` |
+| `GET /api/v1/health/providers` | `ProvidersHealthResponse` |
 
 Services return schema objects. Routes do not return dictionaries or database objects.
 
@@ -548,7 +549,8 @@ API rules:
 |------|----------------|
 | `system.py` | Business logic for the existing system endpoints: `build_api_root()`, `build_api_info()`, `build_health()`, and `check_database_ready()`. Each function returns a response schema object. |
 | `genes.py` | Concurrent external provider lookup, partial failure handling, lookup history, and best-effort async database logging. |
-| `providers/` | Async Ensembl, NCBI, and UniProt clients. They reuse the shared HTTP client, apply timeouts, and enforce per-provider rate limits. |
+| `providers/` | Async Ensembl, NCBI, and UniProt clients. They reuse the shared HTTP client, apply timeouts, enforce per-provider rate limits, retry temporary failures with backoff, use a circuit breaker, share duplicate in-flight requests, and expose availability checks. |
+| `background.py` | Bounded in-process background task manager for future long-running work. It is not a distributed queue. |
 
 Routes pass validated input to service functions. Services do not build HTTP responses. They return schema objects or raise `ApiException` for API errors.
 
@@ -706,6 +708,7 @@ Current result: **125 passed** when the test database is available. With the dat
 
 - **`cypher.py` does not run.** The script imports `xgboost`, which is not installed, and has syntax errors (`from xgboost import xg`, `sypmy`). The repository keeps the file unchanged. This does not affect the FastAPI backend.
 - **No migration tool yet.** The app creates missing tables for registered models at startup in a best-effort step. Add a migration tool before production schema changes.
+- **In-process reliability state.** Provider metrics, circuit breakers, rate limits, and background tasks live in one process. Use a shared store or queue if you run several workers.
 - **Unused security settings.** `SECRET_KEY` and `ACCESS_TOKEN_EXPIRE_MINUTES` are loaded but not used yet.
 - **Pydantic warnings.** The `Field(env=...)` style causes deprecation warnings in Pydantic 2. The settings still work.
 - **Out of scope for Day 2.** Gene or protein schemas, Neo4j, BioCypher, ChromaDB, vector retrieval, GraphRAG, agents, and analysis algorithms are not part of this code.

@@ -22,6 +22,7 @@ from backend.core.exceptions import (
     validation_exception_handler,
 )
 from backend.core.lifecycle import create_lifespan
+from backend.core.middleware import RequestContextMiddleware
 from backend.core.schemas import HealthResponse
 from backend.core.settings import get_settings
 from backend.services.system import build_health
@@ -51,6 +52,7 @@ def create_application() -> FastAPI:
         redoc_url="/redoc",
     )
     application.router.lifespan_context = create_lifespan(application)
+    application.add_middleware(RequestContextMiddleware)
 
     # --- Exception handlers ---
     # Starlette picks the most specific handler for the raised exception.

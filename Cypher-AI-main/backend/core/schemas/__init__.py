@@ -23,7 +23,13 @@ from backend.core.schemas.gene import (
     ProteinResponse,
     ProviderResult,
 )
-from backend.core.schemas.health import HealthResponse, ReadinessResponse
+from backend.core.schemas.health import (
+    HealthResponse,
+    ProviderHealth,
+    ProvidersHealthData,
+    ProvidersHealthResponse,
+    ReadinessResponse,
+)
 from backend.core.schemas.response import (
     APIInfoData,
     APIInfoResponse,
@@ -54,7 +60,10 @@ __all__ = [
     "PaginationRequest",
     "ProteinData",
     "ProteinResponse",
+    "ProviderHealth",
     "ProviderResult",
+    "ProvidersHealthData",
+    "ProvidersHealthResponse",
     "ReadinessResponse",
     "ShortText",
     "validate_request",

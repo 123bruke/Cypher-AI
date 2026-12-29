@@ -3,7 +3,16 @@ import logging
 import sys
 from typing import Optional
 
+from backend.core.request_context import get_request_id
 from backend.core.settings import get_settings
+
+
+class RequestIdFilter(logging.Filter):
+    """Add the current request id to every log record."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.request_id = get_request_id()
+        return True
 
 
 def setup_logging(log_level_override: Optional[str] = None) -> None:
@@ -15,11 +24,12 @@ def setup_logging(log_level_override: Optional[str] = None) -> None:
     level_name = log_level_override or settings.log_level
     level = getattr(logging, level_name.upper(), logging.INFO)
 
-    fmt = "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
+    fmt = "%(asctime)s | %(levelname)-8s | %(name)s | %(request_id)s | %(message)s"
     datefmt = "%Y-%m-%d %H:%M:%S"
 
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(logging.Formatter(fmt=fmt, datefmt=datefmt))
+    handler.addFilter(RequestIdFilter())
 
     root = logging.getLogger()
     root.setLevel(level)

@@ -86,6 +86,23 @@ class CypherAISettings(BaseSettings):
         default=0.1, ge=0.0, env="UNIPROT_MIN_INTERVAL"
     )
 
+    # External provider reliability
+    external_max_retries: int = Field(
+        default=2, ge=0, le=10, env="EXTERNAL_MAX_RETRIES"
+    )
+    external_retry_base_delay: float = Field(
+        default=0.2, ge=0.0, env="EXTERNAL_RETRY_BASE_DELAY"
+    )
+    external_retry_max_delay: float = Field(
+        default=5.0, ge=0.0, env="EXTERNAL_RETRY_MAX_DELAY"
+    )
+    circuit_breaker_failure_threshold: int = Field(
+        default=5, ge=1, env="CIRCUIT_BREAKER_FAILURE_THRESHOLD"
+    )
+    circuit_breaker_recovery_timeout: float = Field(
+        default=30.0, ge=0.0, env="CIRCUIT_BREAKER_RECOVERY_TIMEOUT"
+    )
+
     # Logging
     log_level: str = Field(default="INFO", env="LOG_LEVEL")
 

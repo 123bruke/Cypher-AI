@@ -56,7 +56,7 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
     session = factory()
     try:
         yield session
-    except Exception:
+    except BaseException:
         try:
             await session.rollback()
         except Exception as exc:  # rollback can fail if the connection is down
@@ -73,7 +73,7 @@ async def get_db_transaction() -> AsyncGenerator[AsyncSession, None]:
     try:
         yield session
         await session.commit()
-    except Exception:
+    except BaseException:
         try:
             await session.rollback()
         except Exception as exc:
@@ -89,7 +89,7 @@ async def transaction(session: AsyncSession) -> AsyncIterator[AsyncSession]:
     try:
         yield session
         await session.commit()
-    except Exception:
+    except BaseException:
         try:
             await session.rollback()
         except Exception as exc:
@@ -105,7 +105,7 @@ async def session_scope() -> AsyncIterator[AsyncSession]:
         try:
             yield session
             await session.commit()
-        except Exception:
+        except BaseException:
             try:
                 await session.rollback()
             except Exception as exc:

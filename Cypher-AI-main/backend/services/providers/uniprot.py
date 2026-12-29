@@ -97,3 +97,23 @@ def _normalize_entry(entry: dict[str, Any]) -> dict[str, Any]:
         if isinstance(entry.get("sequence"), dict)
         else None,
     }
+
+
+async def check_availability(
+    *,
+    client: httpx.AsyncClient | None = None,
+    settings: CypherAISettings | None = None,
+) -> bool:
+    """Check that the UniProt REST API answers a lightweight request."""
+    resolved = settings or get_settings()
+    base = resolved.uniprot_base_url.rstrip("/")
+    await request_json(
+        "uniprot",
+        f"{base}/uniprotkb/search",
+        params={"query": "reviewed:true", "size": 0, "format": "json"},
+        client=client,
+        settings=resolved,
+        min_interval=resolved.uniprot_min_interval,
+        max_retries=0,
+    )
+    return True

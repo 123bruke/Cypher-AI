@@ -50,3 +50,22 @@ async def fetch_gene(
         "end": payload.get("end"),
         "strand": payload.get("strand"),
     }
+
+
+async def check_availability(
+    *,
+    client: httpx.AsyncClient | None = None,
+    settings: CypherAISettings | None = None,
+) -> bool:
+    """Check that the Ensembl REST API answers a lightweight request."""
+    resolved = settings or get_settings()
+    base = resolved.ensembl_base_url.rstrip("/")
+    await request_json(
+        "ensembl",
+        f"{base}/info/software",
+        client=client,
+        settings=resolved,
+        min_interval=resolved.ensembl_min_interval,
+        max_retries=0,
+    )
+    return True
