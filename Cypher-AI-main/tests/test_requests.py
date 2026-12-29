@@ -171,7 +171,7 @@ def test_invalid_nested_body_returns_422_envelope(fresh_app, fresh_client):
     async def create_batch(payload: BatchRequest):
         return payload.model_dump()
 
-    response = fresh_client.post(" /batch".strip(), json={"items": [{"name": "ok"}, {}]})
+    response = fresh_client.post("/batch", json={"items": [{"name": "ok"}, {}]})
     _assert_validation_error(response, ["body", "items", 1, "name"], "missing")
 
 
