@@ -1,6 +1,8 @@
 """Tests for the Pydantic request system and its error handler."""
+from typing import Literal
+
 import pytest
-from pydantic import ValidationError, field_validator
+from pydantic import Field, ValidationError, field_validator, model_validator
 
 from backend.core.exceptions import pydantic_validation_error_handler
 from backend.core.requests import (
@@ -27,6 +29,30 @@ class CreateItemRequest(BaseRequest):
 
 class SecretRequest(BaseRequest):
     password: ShortText
+
+
+class NoteRequest(BaseRequest):
+    title: ShortText
+    kind: Literal["research", "clinical"]
+
+
+class InnerItem(BaseRequest):
+    name: ShortText
+
+
+class BatchRequest(BaseRequest):
+    items: list[InnerItem] = Field(min_length=1, max_length=10)
+
+
+class RangeRequest(BaseRequest):
+    start: int = Field(ge=0)
+    end: int = Field(ge=0)
+
+    @model_validator(mode="after")
+    def _check_order(self) -> "RangeRequest":
+        if self.end < self.start:
+            raise ValueError("end must be greater than or equal to start")
+        return self
 
 
 def _assert_validation_error(response, expected_loc, expected_type=None):
@@ -96,6 +122,80 @@ def test_pagination_defaults_and_limits():
     for data in ({"limit": 0}, {"limit": 101}, {"offset": -1}):
         with pytest.raises(ValidationError):
             PaginationRequest.model_validate(data)
+
+
+def test_literal_field_rejects_unsupported_value():
+    with pytest.raises(ValidationError) as exc_info:
+        NoteRequest.model_validate({"title": "note", "kind": "other"})
+    error = exc_info.value.errors()[0]
+    assert error["loc"] == ("kind",)
+    assert error["type"] == "literal_error"
+    assert NoteRequest.model_validate({"title": "note", "kind": "clinical"})
+
+
+def test_nested_request_accepts_valid_structure():
+    request = BatchRequest.model_validate({"items": [{"name": " a "}, {"name": "b"}]})
+    assert [item.name for item in request.items] == ["a", "b"]
+
+
+def test_nested_request_rejects_bad_nested_item():
+    with pytest.raises(ValidationError) as exc_info:
+        BatchRequest.model_validate({"items": [{"name": "a"}, {"name": ""}]})
+    error = exc_info.value.errors()[0]
+    assert error["loc"] == ("items", 1, "name")
+    assert error["type"] == "string_too_short"
+
+
+def test_nested_request_rejects_wrong_item_type():
+    with pytest.raises(ValidationError) as exc_info:
+        BatchRequest.model_validate({"items": "not-a-list"})
+    assert exc_info.value.errors()[0]["loc"] == ("items",)
+
+
+def test_nested_request_requires_at_least_one_item():
+    with pytest.raises(ValidationError) as exc_info:
+        BatchRequest.model_validate({"items": []})
+    assert exc_info.value.errors()[0]["type"] == "too_short"
+
+
+def test_model_validator_checks_related_fields():
+    assert RangeRequest(start=1, end=3).end == 3
+    with pytest.raises(ValidationError) as exc_info:
+        RangeRequest.model_validate({"start": 5, "end": 2})
+    assert exc_info.value.errors()[0]["loc"] == ()
+    assert "end must be greater than or equal to start" in exc_info.value.errors()[0]["msg"]
+
+
+def test_invalid_nested_body_returns_422_envelope(fresh_app, fresh_client):
+    @fresh_app.post("/batch")
+    async def create_batch(payload: BatchRequest):
+        return payload.model_dump()
+
+    response = fresh_client.post(" /batch".strip(), json={"items": [{"name": "ok"}, {}]})
+    _assert_validation_error(response, ["body", "items", 1, "name"], "missing")
+
+
+def test_unsupported_literal_body_returns_422_envelope(fresh_app, fresh_client):
+    @fresh_app.post("/notes")
+    async def create_note(payload: NoteRequest):
+        return payload.model_dump()
+
+    response = fresh_client.post(
+        "/notes", json={"title": "note", "kind": "other"}
+    )
+    _assert_validation_error(response, ["body", "kind"], "literal_error")
+
+
+def test_valid_nested_body_is_accepted(fresh_app, fresh_client):
+    @fresh_app.post("/batch")
+    async def create_batch(payload: BatchRequest):
+        return {"count": len(payload.items)}
+
+    response = fresh_client.post(
+        "/batch", json={"items": [{"name": " a "}, {"name": "b"}]}
+    )
+    assert response.status_code == 200
+    assert response.json() == {"count": 2}
 
 
 def test_validate_request_returns_model_instance():

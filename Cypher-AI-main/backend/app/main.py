@@ -23,6 +23,7 @@ from backend.core.exceptions import (
 from backend.core.lifecycle import create_lifespan
 from backend.core.schemas import HealthResponse
 from backend.core.settings import get_settings
+from backend.services.system import build_health
 
 
 def _build_404_app() -> object:
@@ -110,9 +111,7 @@ def create_application() -> FastAPI:
         summary="Health check",
     )
     async def health_check() -> HealthResponse:
-        return HealthResponse(
-            status="ok", app=settings.app_name, version=settings.app_version
-        )
+        return build_health(settings)
 
     return application
 

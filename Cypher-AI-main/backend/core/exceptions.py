@@ -207,9 +207,10 @@ def response_validation_exception_handler(
 ) -> JSONResponse:
     """Handle a response that does not match its declared schema."""
     logger.error(
-        "Response validation failed on %s %s",
+        "Response validation failed on %s %s: %s",
         request.method,
         request.url.path,
+        _safe_validation_errors(exc),
     )
     return _error_response(500, "INTERNAL_ERROR", "Internal server error")
 
