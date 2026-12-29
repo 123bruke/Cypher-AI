@@ -59,6 +59,33 @@ class CypherAISettings(BaseSettings):
         default=10, ge=0, env="HTTP_MAX_KEEPALIVE_CONNECTIONS"
     )
 
+    # External biological data providers
+    external_max_concurrency: int = Field(
+        default=5, ge=1, le=50, env="EXTERNAL_MAX_CONCURRENCY"
+    )
+    external_request_timeout: float = Field(
+        default=15.0, ge=0.1, env="EXTERNAL_REQUEST_TIMEOUT"
+    )
+    ensembl_base_url: str = Field(
+        default="https://rest.ensembl.org", env="ENSEMBL_BASE_URL"
+    )
+    ncbi_base_url: str = Field(
+        default="https://eutils.ncbi.nlm.nih.gov/entrez/eutils",
+        env="NCBI_BASE_URL",
+    )
+    uniprot_base_url: str = Field(
+        default="https://rest.uniprot.org", env="UNIPROT_BASE_URL"
+    )
+    ensembl_min_interval: float = Field(
+        default=0.07, ge=0.0, env="ENSEMBL_MIN_INTERVAL"
+    )
+    ncbi_min_interval: float = Field(
+        default=0.34, ge=0.0, env="NCBI_MIN_INTERVAL"
+    )
+    uniprot_min_interval: float = Field(
+        default=0.1, ge=0.0, env="UNIPROT_MIN_INTERVAL"
+    )
+
     # Logging
     log_level: str = Field(default="INFO", env="LOG_LEVEL")
 

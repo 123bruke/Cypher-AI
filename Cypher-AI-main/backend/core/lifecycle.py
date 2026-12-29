@@ -6,6 +6,7 @@ from typing import Any, AsyncGenerator
 
 from fastapi import FastAPI
 
+from backend.core.database.schema import create_tables
 from backend.core.settings import get_settings
 from backend.core.logging import get_logger, setup_logging
 
@@ -110,6 +111,15 @@ def create_lifespan(app: FastAPI) -> "asynccontextmanager[Any, Any]":
                 "Database engine initialization failed: %s", type(exc).__name__
             )
             raise
+        # Create missing tables best-effort. A database outage must not stop
+        # startup; /health/ready reports it.
+        try:
+            await create_tables()
+            logger.info("Database tables initialized")
+        except Exception as exc:
+            logger.warning(
+                "Database table initialization skipped: %s", type(exc).__name__
+            )
         # Shared HTTP client for external providers.
         try:
             get_http_client()

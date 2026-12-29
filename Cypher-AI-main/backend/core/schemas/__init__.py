@@ -13,6 +13,16 @@ from backend.core.schemas.common import (
     PaginationRequest,
     ShortText,
 )
+from backend.core.schemas.gene import (
+    GeneLookupHistoryData,
+    GeneLookupHistoryResponse,
+    GeneLookupRecord,
+    GeneOverviewData,
+    GeneOverviewResponse,
+    ProteinData,
+    ProteinResponse,
+    ProviderResult,
+)
 from backend.core.schemas.health import HealthResponse, ReadinessResponse
 from backend.core.schemas.response import (
     APIInfoData,
@@ -33,10 +43,18 @@ __all__ = [
     "BaseSchema",
     "ErrorDetail",
     "ErrorResponse",
+    "GeneLookupHistoryData",
+    "GeneLookupHistoryResponse",
+    "GeneLookupRecord",
+    "GeneOverviewData",
+    "GeneOverviewResponse",
     "HealthResponse",
     "MessageData",
     "PaginationMeta",
     "PaginationRequest",
+    "ProteinData",
+    "ProteinResponse",
+    "ProviderResult",
     "ReadinessResponse",
     "ShortText",
     "validate_request",

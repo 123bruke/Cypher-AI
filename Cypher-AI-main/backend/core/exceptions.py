@@ -118,6 +118,24 @@ class ServiceUnavailableException(ApiException):
         )
 
 
+class ExternalServiceException(ApiException):
+    """An external data provider failed or is unavailable (502)."""
+
+    def __init__(self, detail: str = "External service unavailable") -> None:
+        super().__init__(
+            status_code=502, detail=detail, error_code="EXTERNAL_SERVICE_ERROR"
+        )
+
+
+class ExternalTimeoutException(ApiException):
+    """An external data provider did not answer in time (504)."""
+
+    def __init__(self, detail: str = "External service timed out") -> None:
+        super().__init__(
+            status_code=504, detail=detail, error_code="EXTERNAL_TIMEOUT"
+        )
+
+
 def _error_response(
     status_code: int,
     code: str,
