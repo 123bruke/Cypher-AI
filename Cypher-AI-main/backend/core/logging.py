@@ -5,8 +5,6 @@ from typing import Optional
 
 from backend.core.request_context import get_request_id
 from backend.core.settings import get_settings
-
-
 class RequestIdFilter(logging.Filter):
     """Add the current request id to every log record."""
 
