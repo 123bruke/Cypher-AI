@@ -6,7 +6,7 @@ from typing import Any, AsyncGenerator
 
 from fastapi import FastAPI
 
-from backend.core.database.schema import create_tables
+from backend.core.database.lifecycle import start_database, shutdown_database
 from backend.services.background import shutdown_background_tasks
 from backend.core.settings import get_settings
 from backend.core.logging import get_logger, setup_logging
@@ -99,28 +99,9 @@ def create_lifespan(app: FastAPI) -> "asynccontextmanager[Any, Any]":
         )
         # Build the pool without opening a connection. The engine connects on
         # first use, so the app still starts when PostgreSQL is down and the
-        # readiness endpoint reports the outage.
-        try:
-            engine = get_engine()
-            get_session_factory()
-            logger.info(
-                "Database engine initialized (%s)",
-                engine.url.render_as_string(hide_password=True),
-            )
-        except Exception as exc:
-            logger.error(
-                "Database engine initialization failed: %s", type(exc).__name__
-            )
-            raise
-        # Create missing tables best-effort. A database outage must not stop
-        # startup; /health/ready reports it.
-        try:
-            await create_tables()
-            logger.info("Database tables initialized")
-        except Exception as exc:
-            logger.warning(
-                "Database table initialization skipped: %s", type(exc).__name__
-            )
+        # readiness endpoint reports the outage. Missing tables are created
+        # best-effort.
+        await start_database()
         # Shared HTTP client for external providers.
         try:
             get_http_client()
@@ -140,13 +121,7 @@ def create_lifespan(app: FastAPI) -> "asynccontextmanager[Any, Any]":
             logger.warning(
                 "Background task cleanup failed: %s", type(exc).__name__
             )
-        try:
-            await dispose_engine()
-            logger.info("Database engine disposed")
-        except Exception as exc:
-            logger.warning(
-                "Database engine cleanup failed: %s", type(exc).__name__
-            )
+        await shutdown_database()
         try:
             await close_http_client()
             logger.info("Shared HTTP client closed")
