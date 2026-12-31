@@ -69,6 +69,10 @@ Cypher-AI-main/
 │       └── system.py              # Services for the system endpoints
 ├── tests/
 │   ├── conftest.py                # Shared fixtures and helpers
+│   ├── core/                      # Unit tests for core helpers
+│   ├── services/                  # Unit tests for services
+│   ├── database/                  # Unit tests for database lifecycle
+│   ├── health/                    # Unit tests for health endpoints
 │   ├── test_app_init.py
 │   ├── test_config.py
 │   ├── test_database_config.py
@@ -263,6 +267,7 @@ The app starts even if PostgreSQL is not reachable. The engine connects lazily, 
 |--------|-----------------------|------------------------------------------|----------------------------------------|
 | `GET`  | `/health`             | Root health check                        | `{"status":"ok","app":...,"version":...}` |
 | `GET`  | `/api/v1/health`      | Versioned health check                   | Same shape as `/health`                |
+| `GET`  | `/api/v1/health/live` | Liveness check (no database query)       | `{"status":"alive","app":...,"version":...,"database_lifecycle":...}` |
 | `GET`  | `/api/v1/health/ready`| PostgreSQL readiness check               | See below                              |
 
 **Readiness: database available (HTTP 200)**
@@ -461,7 +466,7 @@ Use `create_application()` in tests that need a clean app instance. Use `app` fo
 | `requests.py`      | Short import path for `BaseRequest`, `PaginationRequest`, `ShortText`, and `validate_request()`. The models are defined in `schemas/`. |
 | `schemas/`         | Pydantic schema package. See the table below. |
 | `dependencies.py`  | Shared FastAPI dependencies. `get_app_settings` returns the settings singleton. |
-| `lifecycle.py`     | `create_lifespan(app)`. Startup sets up logging, logs the configuration, and builds the database engine (password hidden). Shutdown logs and disposes the database engine. |
+| `lifecycle.py`     | `create_lifespan(app)`. Startup sets up logging, logs the configuration, and runs database startup. Shutdown logs and runs database shutdown. |
 
 Schemas in `backend/core/schemas/`:
 
@@ -470,7 +475,7 @@ Schemas in `backend/core/schemas/`:
 | `base.py` | `BaseSchema` (rejects unknown fields, trims text), `BaseRequest`, and `validate_request()`. |
 | `common.py` | `ShortText`, `PaginationRequest`, and `PaginationMeta`. |
 | `response.py` | `BaseResponse`, `ErrorDetail`, `ErrorResponse`, `MessageData`, `APIRootResponse`, `APIInfoData`, `APIInfoResponse`. |
-| `health.py` | `HealthResponse` and `ReadinessResponse`. |
+| `health.py` | `HealthResponse`, `LivenessResponse`, and `ReadinessResponse`. |
 | `__init__.py` | Re-exports all schemas. Import from `backend.core.schemas`. |
 
 Schema rules:
@@ -514,6 +519,7 @@ Error handlers in `exceptions.py`, registered in `main.py`:
 | `__init__.py` | Public imports: `Base`, `get_engine`, `dispose_engine`, `get_session_factory`, `get_db`, `create_engine_from_settings`. |
 | `base.py`     | `Base`, the shared SQLAlchemy declarative base for all models. |
 | `engine.py`    | Creates one async engine from settings and holds it for the whole process. Disposes it on shutdown. |
+| `lifecycle.py` | Database startup and shutdown manager. Tracks state (`new`, `started`, `stopped`), builds the engine and session factory, creates missing tables best-effort, and disposes the engine on shutdown. |
 | `session.py`   | Builds the async session factory and defines the `get_db` FastAPI dependency. |
 
 Database rules:
@@ -533,7 +539,7 @@ Database rules:
 | `v1/__init__.py` | Re-exports the aggregated v1 `router`. |
 | `v1/router.py` | Aggregates the v1 domain routers (routes, health, genes, proteins, diseases, pathways). |
 | `v1/routes.py` | Defines `GET /`, `/info`, and `/health`. Each route sets `response_model` and returns a schema object from a service function. |
-| `v1/health.py` | Defines `GET /health/ready` with `response_model=ReadinessResponse`. Uses the `get_db` dependency and calls the service function. |
+| `v1/health.py` | Defines `GET /health/live` and `GET /health/ready` with `response_model=LivenessResponse` and `ReadinessResponse`. Uses the `get_db` dependency and calls the service functions. |
 | `v1/genes.py`, `v1/proteins.py` | Async domain endpoints. Gene lookup runs Ensembl, NCBI, and UniProt requests concurrently and stores a lookup record through the async database session. |
 | `v1/diseases.py`, `v1/pathways.py` | Domain routers with their own prefix and tag. Endpoints are added in later tasks. |
 
@@ -548,7 +554,7 @@ API rules:
 
 | File | Responsibility |
 |------|----------------|
-| `system.py` | Business logic for the existing system endpoints: `build_api_root()`, `build_api_info()`, `build_health()`, and `check_database_ready()`. Each function returns a response schema object. |
+| `system.py` | Business logic for the existing system endpoints: `build_api_root()`, `build_api_info()`, `build_health()`, `build_liveness()`, and `check_database_ready()`. Each function returns a response schema object. |
 | `genes.py` | Concurrent external provider lookup, partial failure handling, lookup history, and best-effort async database logging. |
 | `providers/` | Async Ensembl, NCBI, and UniProt clients. They reuse the shared HTTP client, apply timeouts, enforce per-provider rate limits, retry temporary failures with backoff, use a circuit breaker, share duplicate in-flight requests, and expose availability checks. |
 | `background.py` | Bounded in-process background task manager for future long-running work. It is not a distributed queue. |
@@ -697,9 +703,13 @@ A skipped test is not proof of real database connectivity.
 | `test_database_session.py`    | Unit        | `get_db` yields a session, closes it, rolls back on error, survives rollback errors, creates a session per request. |
 | `test_database_integration.py`| Integration | Real `SELECT 1`, session close, commit and rollback, `get_db` rollback, pool cleanup. |
 | `test_health_ready.py`        | Unit + Integration | Readiness 200 and safe 503, unreachable database, Day 1 endpoints, lifespan engine dispose. |
+| `tests/core/`                 | Unit        | Request context, middleware, logging, config, and dependencies. |
+| `tests/services/`             | Unit        | System service helpers, including liveness. |
+| `tests/database/`             | Unit        | Database lifecycle manager. |
+| `tests/health/`               | Unit        | Health and readiness endpoints with the database lifecycle. |
 | `test_app_init.py`, `test_config.py`, `test_health.py`, `test_routing.py`, `test_startup.py`, `test_docs_openapi.py` | Unit | Application setup, routing, health, docs, and startup logs. |
 
-Current result: **125 passed** when the test database is available. With the database down: **117 passed, 8 skipped**.
+Current result: **193 passed, 9 skipped** when the test database is unavailable. More tests pass when PostgreSQL is reachable.
 
 `pytest.ini` sets `testpaths = tests`, `addopts = -q`, and `asyncio_mode = auto`.
 
