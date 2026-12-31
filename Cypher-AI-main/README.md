@@ -34,7 +34,7 @@ Cypher-AI-main/
 │   │   └── v1/
 │   │       ├── __init__.py        # Re-exports the v1 router
 │   │       ├── router.py          # Aggregates v1 domain routers
-│   │       ├── health.py          # Database readiness endpoint
+│   │   ├── health.py          # Database readiness and liveness endpoints
 │   │       ├── routes.py          # Base v1 endpoints
 │   │       ├── genes.py           # Async gene lookup and history endpoints
 │   │       ├── proteins.py        # Async UniProt protein endpoint
@@ -62,6 +62,7 @@ Cypher-AI-main/
 │   │       ├── __init__.py        # Public database API
 │   │       ├── base.py            # SQLAlchemy declarative Base
 │   │       ├── engine.py          # Shared async engine
+│   │       ├── lifecycle.py       # Database startup and shutdown manager
 │   │       └── session.py         # Session factory and get_db dependency
 │   └── services/
 │       ├── __init__.py
