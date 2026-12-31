@@ -25,6 +25,7 @@ from backend.core.schemas.gene import (
 )
 from backend.core.schemas.health import (
     HealthResponse,
+    LivenessResponse,
     ProviderHealth,
     ProvidersHealthData,
     ProvidersHealthResponse,
@@ -55,6 +56,7 @@ __all__ = [
     "GeneOverviewData",
     "GeneOverviewResponse",
     "HealthResponse",
+    "LivenessResponse",
     "MessageData",
     "PaginationMeta",
     "PaginationRequest",

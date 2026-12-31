@@ -10,6 +10,15 @@ class HealthResponse(BaseSchema):
     version: str = "1.0.0"
 
 
+class LivenessResponse(BaseSchema):
+    """Liveness response schema (no database query)."""
+
+    status: str = "alive"
+    app: str = "Cypher-AI"
+    version: str = "1.0.0"
+    database_lifecycle: str = "new"
+
+
 class ReadinessResponse(BaseSchema):
     """Database readiness response schema."""
 

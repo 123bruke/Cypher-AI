@@ -115,10 +115,10 @@ def test_lifespan_disposes_engine_on_shutdown(test_db_env, monkeypatch) -> None:
 
     monkeypatch.setattr(engine_module, "dispose_engine", fake_dispose)
     app = create_application()
-    # Patch the symbol used by the lifespan module as well.
-    import backend.core.lifecycle as lifecycle_module
+    # Patch the symbol used by the database lifecycle module as well.
+    import backend.core.database.lifecycle as db_lifecycle_module
 
-    monkeypatch.setattr(lifecycle_module, "dispose_engine", fake_dispose)
+    monkeypatch.setattr(db_lifecycle_module, "dispose_engine", fake_dispose)
     with TestClient(app):
         pass
     assert disposed == [True]

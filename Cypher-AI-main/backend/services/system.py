@@ -7,12 +7,14 @@ import logging
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.core.database.lifecycle import get_database_lifecycle
 from backend.core.exceptions import ApiException
 from backend.core.schemas import (
     APIInfoData,
     APIInfoResponse,
     APIRootResponse,
     HealthResponse,
+    LivenessResponse,
     MessageData,
     ReadinessResponse,
 )
@@ -37,6 +39,16 @@ def build_health(settings: CypherAISettings) -> HealthResponse:
         status="ok",
         app=settings.app_name,
         version=settings.app_version,
+    )
+
+
+def build_liveness(settings: CypherAISettings) -> LivenessResponse:
+    """Return the liveness response without touching the database."""
+    return LivenessResponse(
+        status="alive",
+        app=settings.app_name,
+        version=settings.app_version,
+        database_lifecycle=get_database_lifecycle().state,
     )
 
 

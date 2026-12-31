@@ -3,11 +3,26 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.database import get_db
-from backend.core.schemas import ProvidersHealthResponse, ReadinessResponse
+from backend.core.schemas import (
+    LivenessResponse,
+    ProvidersHealthResponse,
+    ReadinessResponse,
+)
+from backend.core.settings import get_settings
 from backend.services.providers.availability import check_providers_health
-from backend.services.system import check_database_ready
+from backend.services.system import build_liveness, check_database_ready
 
 router = APIRouter(prefix="/health", tags=["health"])
+
+
+@router.get(
+    "/live",
+    response_model=LivenessResponse,
+    summary="Liveness check",
+)
+async def health_live() -> LivenessResponse:
+    """Report that the process is running without touching the database."""
+    return build_liveness(get_settings())
 
 
 @router.get(
